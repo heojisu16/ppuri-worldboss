@@ -2,11 +2,15 @@
 
 로스트아크 길드 월드 보스 참가 신청과 파티 편성 사이트.
 
+- 사이트: https://heojisu16.github.io/ppuri-worldboss/
+- 사용법: https://heojisu16.github.io/ppuri-worldboss/guide.html
+
 ## 구성
 
 | 파일 | 역할 |
 | --- | --- |
 | `index.html` `style.css` `app.js` | 사이트 화면 (입장 · 신청 · 시간 확정 · 파티 편성 · 비밀번호 변경) |
+| `guide.html` `guide/` | 사용법 (실제 화면 예시 + 번호 설명). `sh tests/run_guide.sh`로 다시 만든다 |
 | `logic.js` | 파티 편성 규칙 (뿌리 우선, 서포터 1명씩, 전투력순 몰아주기, 시너지 보정) |
 | `supabase/functions/wb/index.ts` | 서버 기능. 비밀번호 확인, 로스트아크 조회, 저장을 모두 여기서 처리 |
 | `tests/` | 검증 (서버 기능 · 편성 규칙 · 화면) |
@@ -18,6 +22,7 @@
 - `LOSTARK_API_KEY` 로스트아크 API 키
 - `ADMIN_PASSWORD` 처음 관리자 비밀번호
 - `MEMBER_PASSWORD` 처음 길드원 비밀번호
+- `DISCORD_WEBHOOK_URL` 디스코드 월드보스 채널의 웹후크 주소 (없으면 디스코드 전송 버튼만 동작하지 않음)
 
 비밀번호를 사이트의 "비밀번호 변경"에서 바꾸면 그 뒤로는 바꾼 값이 쓰인다. 값 자체는 저장하지 않고 되돌릴 수 없는 형태로만 보관한다.
 
@@ -34,4 +39,5 @@
 node --experimental-strip-types tests/api.test.mjs   # 서버 기능
 node tests/logic.test.cjs                             # 편성 규칙
 sh tests/run_ui.sh                                    # 화면 (Playwright 필요)
+sh tests/run_guide.sh                                 # 사용법 페이지 다시 만들기
 ```

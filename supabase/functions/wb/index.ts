@@ -8,6 +8,7 @@ const MIN_LEVEL = 1700;
 const HOUR = 3600 * 1000;
 const DAY = 24 * HOUR;
 const SESSION_DAYS = 30;
+const DISCORD_HOOK = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/;
 
 const env = (k: string): string => {
   const g = globalThis as any;
@@ -248,7 +249,7 @@ async function handle(b: any, ip: string): Promise<any> {
     }
     return {
       ok: true,
-      secrets: { api: !!env('LOSTARK_API_KEY'), admin: !!env('ADMIN_PASSWORD') || !!st.admin_pw, member: !!env('MEMBER_PASSWORD') || !!st.member_pw },
+      secrets: { api: !!env('LOSTARK_API_KEY'), admin: !!env('ADMIN_PASSWORD') || !!st.admin_pw, member: !!env('MEMBER_PASSWORD') || !!st.member_pw, discord: !!env('DISCORD_WEBHOOK_URL') },
       lostark: check ? check.status : 'API 키 없음',
     };
   }
@@ -324,6 +325,7 @@ async function handle(b: any, ip: string): Promise<any> {
       },
       signups: rows.map((s: any) => pub(s, admin, open)),
       layout: admin || w.published ? w.layout : null,
+      ...(admin ? { discord: !!env('DISCORD_WEBHOOK_URL') } : {}),
     };
   }
 
@@ -421,6 +423,34 @@ async function handle(b: any, ip: string): Promise<any> {
     if (b.on) await db('POST', 'wb_holidays', [{ day: b.date, name: '공휴일' }], 'resolution=ignore-duplicates');
     else await db('DELETE', `wb_holidays?day=eq.${b.date}`);
     return { ok: true };
+  }
+  if (action === 'discord_send') {
+    // 등록해 둔 디스코드 웹훅(월드보스 채널)으로 글을 보낸다
+    const hook = env('DISCORD_WEBHOOK_URL').trim();
+    if (!hook) throw new Fail('디스코드 웹훅 주소가 아직 등록되지 않았습니다');
+    let target: URL;
+    try { target = new URL(hook); } catch (_e) { throw new Fail('등록된 디스코드 웹훅 주소를 확인해 주세요'); }
+    if (!DISCORD_HOOK.test(target.origin + target.pathname)) throw new Fail('등록된 디스코드 웹훅 주소를 확인해 주세요');
+    target.searchParams.set('wait', 'true');
+    const text = typeof b.text === 'string' ? b.text.trim() : '';
+    if (!text || text.length > 6000) throw new Fail('보낼 내용을 확인해 주세요');
+    // 디스코드는 한 번에 2000자까지라 줄 단위로 나눠 보낸다
+    const parts: string[] = [];
+    let cur = '';
+    for (const line of text.split('\n')) {
+      const piece = line.slice(0, 1900);
+      if (cur && (cur + '\n' + piece).length > 1900) { parts.push(cur); cur = piece; }
+      else cur = cur ? cur + '\n' + piece : piece;
+    }
+    if (cur) parts.push(cur);
+    for (const content of parts) {
+      // 닉네임에 @가 섞여 있어도 아무도 호출되지 않게 한다
+      const r = await fetch(target.toString(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content, allowed_mentions: { parse: [] } }) });
+      if (r.status === 401 || r.status === 403 || r.status === 404) throw new Fail('디스코드 웹훅 주소가 맞지 않거나 삭제되었습니다', 502);
+      if (r.status === 429) throw new Fail('디스코드 전송이 잠시 막혔습니다. 조금 뒤 다시 시도해 주세요', 429);
+      if (!r.ok) throw new Fail('디스코드 전송에 실패했습니다 (' + r.status + ')', 502);
+    }
+    return { ok: true, sent: parts.length };
   }
   if (action === 'refresh_power') {
     // 신청해 둔 캐릭터의 전투력을 지금 기준으로 다시 불러온다 (ids를 주면 그 신청만)

@@ -131,6 +131,10 @@ with sync_playwright() as pw:
     a.click('form[data-form="deadline"] >> text=저장')
     a.wait_for_selector('text=목 12/31 22:00')
     eq(peek()['week'][0]['deadline'], '2026-12-31T13:00:00.000Z', '마감 저장 (한국 시각 기준)')
+    # 디스코드에 신청 안내
+    a.click('text=디스코드에 신청 안내')
+    a.wait_for_function("document.getElementById('toast').textContent === '디스코드에 신청 안내를 보냈습니다'")
+    eq(peek()['discord'], ['**뿌리 월드 보스 · 1월 1주차 참가 신청**\n금 1/1(14~23시) · 일 1/3(14~23시) · 화 1/5(18~23시) 중 가능한 시간을 모두 골라 주세요.\n신청 마감: 목 12/31 22:00\n신청하기: http://localhost:4173/'], '디스코드 신청 안내 글')
     # 신청 삭제
     n0 = peek()['signups']
     a.click('[aria-label="이제시작 신청 삭제"]')
@@ -228,6 +232,11 @@ with sync_playwright() as pw:
     a.screenshot(path=SHOTS + '/09b-power.png')
     a.click('[data-act="power-close"]')
     eq(a.locator('.power').count(), 0, '결과 닫기')
+    # 디스코드로 편성표 보내기
+    a.click('text=디스코드로 보내기')
+    a.wait_for_function("document.getElementById('toast').textContent === '디스코드에 편성표를 보냈습니다'")
+    sent = peek()['discord']
+    ok(len(sent) == 2 and sent[1].startswith('**뿌리 월드 보스 · 금 1/1 21시**\n방 여는 사람: 노래하는고래 · 20:50까지 길드 채팅 집결\n\n**1파티** 노래하는고래(바드) · ') and '**10파티** ' in sent[1] and '\n대기: ' in sent[1] and sent[1].endswith('편성표 보기: http://localhost:4173/#/parties'), '디스코드로 보낸 편성표: ' + (sent[-1][:60].replace('\n', ' / ') if sent else '없음'))
 
     print('5. 길드원: 편성표')
     m.goto(BASE + '/')
@@ -297,6 +306,7 @@ with sync_playwright() as pw:
     eq([wk['confirmed_day'], wk['layout'], wk['published']], [None, None, False], '확정 취소 시 편성·공개 초기화')
     a.goto(BASE + '/'); a.wait_for_selector('.menu')
     a.click('text=나가기'); a.wait_for_selector('#pw')
+    eq(a.locator('a[href="guide.html"]').count(), 1, '입장 화면에 사용법 링크')
     eq(sorted(peek()['sessions']), ['admin', 'member'], '나가면 입장 기록 삭제 (남은 건 다른 창 둘)')
 
     print('8. 좁은 화면')

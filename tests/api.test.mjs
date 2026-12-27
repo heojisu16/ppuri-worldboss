@@ -1,5 +1,5 @@
 // 서버 기능 검증: 가짜 저장소·가짜 로스트아크 API 위에서 실제 처리 코드를 그대로 돌린다.
-import { install, tables, lostark } from './fake.mjs';
+import { install, tables, lostark, discord } from './fake.mjs';
 install();
 const api = await import('../supabase/functions/wb/index.ts');
 
@@ -35,7 +35,7 @@ eq(api.weekLabel('2026-12-30'), '1월 1주차', '주차 이름');
 at('2026-12-27T22:30:00');
 console.log('2. 점검·입장');
 let r = await call({ action: 'health' });
-eq([r.ok, r.secrets, r.lostark], [true, { api: true, admin: true, member: true }, 'ok'], '점검');
+eq([r.ok, r.secrets, r.lostark], [true, { api: true, admin: true, member: true, discord: true }, 'ok'], '점검');
 r = await call({ action: 'login', password: '틀린값' });
 eq([r.status, r.error], [401, '비밀번호가 맞지 않습니다'], '틀린 비밀번호');
 r = await call({ action: 'state', token: 'x'.repeat(40) });
@@ -138,6 +138,32 @@ eq([r.week.confirmed.hour, r.layout, r.week.published], [22, null, false], '시�
 await call({ action: 'unconfirm', token: A });
 r = await call({ action: 'state', token: M });
 eq([r.week.confirmed, r.week.closed], [null, false], '확정 취소하면 다시 신청 가능');
+// 디스코드로 보내기
+r = await call({ action: 'discord_send', token: M, text: '안내' });
+eq(r.status, 403, '길드원은 디스코드 전송 불가');
+r = await call({ action: 'discord_send', token: A, text: '**뿌리 월드 보스** @everyone\n1파티 | 가 · 나' });
+eq([r.ok, r.sent, discord.sent.length, discord.sent[0].content, discord.sent[0].allowed_mentions], [true, 1, 1, '**뿌리 월드 보스** @everyone\n1파티 | 가 · 나', { parse: [] }], '디스코드 전송(호출 표시는 막음)');
+r = await call({ action: 'discord_send', token: A, text: Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0') + ' ' + '가'.repeat(60)).join('\n') });
+eq([r.sent, discord.sent.length, discord.sent.slice(1).every((x) => x.content.length <= 1900), discord.sent.slice(1).map((x) => x.content).join('\n').split('\n').length], [3, 4, true, 60], '긴 글은 줄 단위로 나눠 전송');
+r = await call({ action: 'discord_send', token: A, text: '   ' });
+eq(r.status, 400, '빈 글은 거절');
+discord.status = 404;
+r = await call({ action: 'discord_send', token: A, text: '안내' });
+eq([r.status, r.error], [502, '디스코드 웹훅 주소가 맞지 않거나 삭제되었습니다'], '웹훅이 삭제됐으면 안내');
+discord.status = 200;
+const hook = process.env.DISCORD_WEBHOOK_URL;
+process.env.DISCORD_WEBHOOK_URL = 'https://example.com/api/webhooks/1/x';
+r = await call({ action: 'discord_send', token: A, text: '안내' });
+eq([r.status, r.error, discord.sent.length], [400, '등록된 디스코드 웹훅 주소를 확인해 주세요', 4], '디스코드가 아닌 주소로는 보내지 않음');
+process.env.DISCORD_WEBHOOK_URL = '';
+r = await call({ action: 'discord_send', token: A, text: '안내' });
+eq(r.error, '디스코드 웹훅 주소가 아직 등록되지 않았습니다', '웹훅 미등록 안내');
+r = await call({ action: 'state', token: A });
+eq(r.discord, false, '미등록이면 관리자 화면에 알려 줌');
+process.env.DISCORD_WEBHOOK_URL = hook;
+r = await call({ action: 'state', token: A });
+const rm = await call({ action: 'state', token: M });
+eq([r.discord, 'discord' in rm], [true, false], '등록 여부는 관리자에게만');
 // 전투력 다시 조회
 r = await call({ action: 'refresh_power', token: M });
 eq(r.status, 403, '길드원은 전투력 다시 조회 불가');

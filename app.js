@@ -130,7 +130,7 @@
       (S.gateErr ? '<p class="err">' + esc(S.gateErr) + '</p>' : '') +
       '<button class="btn primary big">입장</button>' +
       '</form>' +
-      '<p class="note">길드 공지에 있는 비밀번호를 입력해 주세요.</p>' +
+      '<p class="note">길드 공지에 있는 비밀번호를 입력해 주세요. <a href="guide.html">사용법 보기</a></p>' +
       '</main>';
   }
 
@@ -170,7 +170,7 @@
       '</div>' +
       '<div class="menu">' + menu + '</div>' +
       (!isAdmin() && !w.published ? '<p class="note">편성표는 관리자가 공개하면 볼 수 있습니다.</p>' : '') +
-      '<button class="link" data-act="logout">나가기</button>' +
+      '<div class="row" style="gap:20px"><a class="link" style="display:inline-flex;align-items:center" href="guide.html">사용법</a><button class="link" data-act="logout">나가기</button></div>' +
       '</main>';
   }
 
@@ -358,7 +358,8 @@
       '<div class="head"><div><p class="eyebrow"><a href="#/">← ' + esc(w.label) + '</a></p><h1>시간 확정</h1></div>' +
       '<div class="meta"><span>신청 <strong>' + d.signups.length + '명</strong> (' + esc(g.main) + ' ' + mainN + ' · ' + esc(g.sub) + ' ' + (d.signups.length - mainN) + ')</span>' +
       '<span>마감 <strong>' + esc(fmtKst(w.deadline)) + '</strong></span>' +
-      '<button class="btn small" data-act="deadline-open">마감 변경</button></div></div>';
+      '<button class="btn small" data-act="deadline-open">마감 변경</button>' +
+      '<button class="btn small" data-act="discord-notice">디스코드에 신청 안내</button></div></div>';
     if (S.deadlineOpen) {
       html += '<form class="card tools" data-form="deadline"><label class="label" for="dl">신청 마감 (한국 시각)</label>' +
         '<input id="dl" class="input small" type="datetime-local" value="' + inputKst(w.deadline) + '" required>' +
@@ -448,6 +449,39 @@
       '<span class="who"><b>' + esc(m.nick) + '</b><span>' + sub + '</span></span>' +
       '<span class="mono">' + num(m.cp) + '</span></div>';
   }
+  function siteUrl() { return location.origin + location.pathname; }
+  // 디스코드에 올릴 글 (굵은 글씨 표시는 디스코드 문법)
+  function discordLayoutText(v) {
+    var d = S.data;
+    var w = d.week;
+    var lines = ['**' + d.guilds.main + ' 월드 보스 · ' + slotLabel(confirmedSlot()) + '**'];
+    var info = [];
+    if (w.opener) info.push('방 여는 사람: ' + w.opener);
+    if (w.gather) info.push(w.gather);
+    if (info.length) lines.push(info.join(' · '));
+    lines.push('');
+    v.parties.forEach(function (p) {
+      if (!p.members.length) return;
+      lines.push('**' + p.title + '** ' + p.members.map(function (m) { return m.nick + '(' + m.cls + (m.main ? ', 본캐 ' + m.main : '') + ')'; }).join(' · '));
+    });
+    if (v.wait.length) lines.push('대기: ' + v.wait.map(function (m) { return m.nick; }).join(' · '));
+    lines.push('');
+    lines.push('편성표 보기: ' + siteUrl() + '#/parties');
+    return lines.join('\n');
+  }
+  function discordNoticeText() {
+    var d = S.data;
+    var w = d.week;
+    return ['**' + d.guilds.main + ' 월드 보스 · ' + w.label + ' 참가 신청**',
+      w.days.map(function (x) { return x.dow + ' ' + x.md + '(' + x.from + '~' + x.to + '시)'; }).join(' · ') + ' 중 가능한 시간을 모두 골라 주세요.',
+      '신청 마감: ' + fmtKst(w.deadline),
+      '신청하기: ' + siteUrl()].join('\n');
+  }
+  function sendDiscord(text, ask, done) {
+    if (!S.data.discord) { toast('디스코드 웹훅 주소가 아직 등록되지 않았습니다'); return; }
+    if (!confirm(ask)) return;
+    run(api('discord_send', { text: text }), done).then(function () { /* 안내는 run에서 */ }, function () { /* 안내는 run에서 */ });
+  }
   function copyTextOf(v) {
     var d = S.data;
     var w = d.week;
@@ -494,6 +528,7 @@
         '<button class="btn small" data-act="add-party"' + (d.layout.parties.length >= 10 ? ' disabled' : '') + '>파티 추가</button>' +
         '<button class="btn small" data-act="refresh-power">전투력 다시 조회</button>' +
         '<button class="btn small" data-act="copy">편성표 복사</button>' +
+        '<button class="btn small" data-act="discord-layout">디스코드로 보내기</button>' +
         '<button class="btn small' + (w.published ? ' dark' : '') + '" data-act="publish">' + (w.published ? '공개 중 · 내리기' : '길드원에게 공개') + '</button>' +
         '<span class="saved" id="saved">' + esc(S.saveNote) + '</span></div>' +
         '<div class="tools"><label for="opener">방 여는 사람</label><input id="opener" class="input small" maxlength="20" value="' + esc(w.opener || '') + '" data-change="meta">' +
@@ -746,6 +781,12 @@
       }, function () { render(); });
     },
     'power-close': function () { S.power = null; render(); },
+    'discord-layout': function () {
+      sendDiscord(discordLayoutText(L.view(S.data.layout, S.data.signups)), '디스코드 채널에 편성표를 보낼까요?', '디스코드에 편성표를 보냈습니다');
+    },
+    'discord-notice': function () {
+      sendDiscord(discordNoticeText(), '디스코드 채널에 신청 안내를 보낼까요?', '디스코드에 신청 안내를 보냈습니다');
+    },
     copy: function () {
       var text = copyTextOf(L.view(S.data.layout, S.data.signups));
       S.copyText = text;

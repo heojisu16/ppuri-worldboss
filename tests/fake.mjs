@@ -6,6 +6,7 @@ const DEFAULTS = {
   wb_signups: () => ({ id: crypto.randomUUID(), created_at: new Date(Date.now()).toISOString() }),
   wb_login_attempts: () => ({ id: Math.floor(Math.random() * 1e9), at: new Date(Date.now()).toISOString() }),
 };
+export const discord = { status: 200, sent: [] }; // 보낸 글 기록
 export const lostark = { status: 200, calls: 0, rosters: {} }; // rosters: 이름 → [{CharacterName, CharacterClassName, ItemAvgLevel, _cp, _guild}]
 
 function match(row, filters) {
@@ -99,11 +100,16 @@ export function install() {
   process.env.LOSTARK_API_KEY = 'TESTKEY';
   process.env.ADMIN_PASSWORD = 'admin-first';
   process.env.MEMBER_PASSWORD = 'member-first';
+  process.env.DISCORD_WEBHOOK_URL = 'https://discord.com/api/webhooks/123456789/test-TOKEN_value';
   globalThis.fetch = async (url, init = {}) => {
     const s = String(url);
     init.headers = init.headers || {};
     if (s.startsWith('http://db.test/rest/v1/')) return rest(init.method || 'GET', s, init);
     if (s.startsWith('https://developer-lostark.game.onstove.com')) return game(s, init);
+    if (s.startsWith('https://discord.com/api/webhooks/123456789/test-TOKEN_value?')) {
+      if (discord.status === 200) discord.sent.push(JSON.parse(init.body));
+      return new Response('{}', { status: discord.status });
+    }
     throw new Error('검증 중 허용하지 않은 주소: ' + s);
   };
 }

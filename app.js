@@ -427,7 +427,8 @@
     cur.wait.forEach(function (p) { waiting[p.id] = 1; });
     var rank = function (p) { return chosen[p.id] ? 0 : waiting[p.id] ? 1 : 2; };
     var rows = d.signups.slice().sort(function (a, b) { return rank(a) - rank(b) || b.cp - a.cp; });
-    html += '<section class="main card"><div class="between"><h2>신청자 ' + d.signups.length + '명</h2><a class="btn small" href="#/signup">대신 신청</a></div>';
+    html += '<section class="main card"><div class="between"><h2>신청자 ' + d.signups.length + '명</h2><div class="row"><a class="btn small" href="#/signup">대신 신청</a>' +
+      '<button class="btn small" data-act="reset-week"' + (d.signups.length || fixed ? '' : ' disabled') + '>이번 주 전체 초기화</button></div></div>';
     if (!rows.length) html += '<p class="empty">아직 신청이 없습니다.</p>';
     else {
       html += '<div class="table-box" data-keep="table"><table class="t"><thead><tr><th>닉네임</th><th>길드</th><th>직업</th><th>역할</th><th class="num">전투력</th><th>서포터 대체</th><th>' + esc(slotLabel(cur.slot)) + '</th><th></th></tr></thead><tbody>';
@@ -792,6 +793,15 @@
     unconfirm: function () {
       if (!confirm('확정을 취소하면 짜 둔 편성이 지워지고 신청이 다시 열립니다(마감 전이라면). 취소할까요?')) return;
       run(api('unconfirm').then(refresh), '확정을 취소했습니다').then(render, function () { /* 안내는 run에서 */ });
+    },
+    'reset-week': function () {
+      var n = S.data.signups.length;
+      if (!confirm(S.data.week.label + ' 신청 ' + n + '건과 시간 확정·편성을 모두 지웁니다. 되돌릴 수 없습니다. 초기화할까요?')) return;
+      var ids = S.data.signups.map(function (s) { return s.id; });
+      var chain = api('unconfirm').then(function () { return api('set_meta', { opener: '', gather: '' }); });
+      ids.forEach(function (id) { chain = chain.then(function () { return api('remove_signup', { id: id }); }); });
+      S.sel = null;
+      run(chain.then(refresh, function (e) { return refresh().then(function () { throw e; }); }), '이번 주를 초기화했습니다').then(render, function () { render(); });
     },
     remove: function (v) {
       if (!confirm(nickOf(v) + ' 님의 신청을 삭제할까요?')) return;

@@ -183,3 +183,4 @@ table.t { width: 100%; min-width: 680px; border-collapse: separate; border-spaci
   .page { padding: 24px 16px 48px; }
   h1 { font-size: 24px; }
 }
+.power .names b { font-weight: 700; color: var(--ink); }

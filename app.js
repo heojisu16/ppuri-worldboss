@@ -28,6 +28,7 @@
     dragId: null,
     saveNote: '',
     copyText: '',
+    power: null,         // 전투력 다시 조회 결과
     pwTarget: 'admin',
     pwErr: ''
   };
@@ -491,6 +492,7 @@
         '<label><input type="checkbox" data-change="syn"' + (d.layout.syn !== false ? ' checked' : '') + '>시너지 보정</label>' +
         '<button class="btn small" data-act="recompose">다시 편성</button>' +
         '<button class="btn small" data-act="add-party"' + (d.layout.parties.length >= 10 ? ' disabled' : '') + '>파티 추가</button>' +
+        '<button class="btn small" data-act="refresh-power">전투력 다시 조회</button>' +
         '<button class="btn small" data-act="copy">편성표 복사</button>' +
         '<button class="btn small' + (w.published ? ' dark' : '') + '" data-act="publish">' + (w.published ? '공개 중 · 내리기' : '길드원에게 공개') + '</button>' +
         '<span class="saved" id="saved">' + esc(S.saveNote) + '</span></div>' +
@@ -507,6 +509,19 @@
         }
       }
       html += '</div>';
+      if (S.power) {
+        var pw = S.power;
+        html += '<div class="card stack power"><div class="between"><b>전투력 ' + pw.checked + '명 다시 조회 · 바뀐 캐릭터 ' + pw.changed.length + '개</b>' +
+          '<button class="link" style="min-height:28px" data-act="power-close">닫기</button></div>';
+        if (pw.changed.length) {
+          html += '<div class="names">' + pw.changed.map(function (c) {
+            return '<span>' + esc(c.nick) + ' ' + num(c.before) + ' → <b>' + num(c.after) + '</b></span>';
+          }).join('') + '</div><p class="note">파티 배치는 그대로입니다. 전투력순으로 다시 짜려면 다시 편성을 눌러 주세요.</p>';
+        }
+        if (pw.failed.length) html += '<p class="note">조회 안 됨: ' + esc(pw.failed.join(', ')) + '</p>';
+        if (pw.limited) html += '<div class="banner">조회 한도에 걸려 ' + pw.checked + '명만 반영했습니다. 1분 뒤 다시 눌러 주세요.</div>';
+        html += '</div>';
+      }
     } else {
       html += '<p class="note">' + (w.opener ? '방 여는 사람: <b>' + esc(w.opener) + '</b> · ' : '') + (w.gather ? esc(w.gather) + ' · ' : '') +
         '출발 전에 파티를 먼저 맺어 주세요. 길드 소집을 신청한 뒤 파티를 바꾸면 매칭이 취소됩니다.</p>';
@@ -630,6 +645,7 @@
     S.pick = null;
     S.copyText = '';
     S.saveNote = '';
+    S.power = null;
     S.pwErr = '';
     if (!S.token) { render(); return; }
     var r = route();
@@ -719,6 +735,17 @@
       var l = S.data.layout;
       setLayout({ parties: l.parties.concat([[]]), wait: l.wait, conv: l.conv, syn: l.syn });
     },
+    'refresh-power': function (v, el) {
+      var l = S.data.layout;
+      var ids = l.wait.slice();
+      l.parties.forEach(function (p) { ids = ids.concat(p); });
+      el.textContent = '조회 중…';
+      run(flushSave().then(function () { return api('refresh_power', { ids: ids }); }).then(function (r) { S.power = r; return refresh(); })).then(function () {
+        render();
+        toast(S.power.limited ? '조회 한도에 걸려 일부만 반영했습니다' : '전투력 ' + S.power.checked + '명을 다시 조회했습니다');
+      }, function () { render(); });
+    },
+    'power-close': function () { S.power = null; render(); },
     copy: function () {
       var text = copyTextOf(L.view(S.data.layout, S.data.signups));
       S.copyText = text;

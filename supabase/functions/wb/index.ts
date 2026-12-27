@@ -422,6 +422,44 @@ async function handle(b: any, ip: string): Promise<any> {
     else await db('DELETE', `wb_holidays?day=eq.${b.date}`);
     return { ok: true };
   }
+  if (action === 'refresh_power') {
+    // 신청해 둔 캐릭터의 전투력을 지금 기준으로 다시 불러온다 (ids를 주면 그 신청만)
+    const want: string[] | null = Array.isArray(b.ids) ? b.ids.filter((x: unknown) => typeof x === 'string').slice(0, 120) : null;
+    // 오래전에 조회한 신청부터: 한도에 걸려 멈춰도 다시 누르면 남은 사람부터 이어진다
+    const rows: any[] = (await signupsOf()).filter((s: any) => !want || want.includes(s.id))
+      .sort((x: any, y: any) => String(x.updated_at).localeCompare(String(y.updated_at)));
+    const changed: any[] = [];
+    const failed: string[] = [];
+    const touched: any[] = [];
+    let limited = false;
+    const profile = (name: string) => la('/armories/characters/' + q(name) + '/profiles');
+    for (let i = 0; i < rows.length && !limited; i += 8) {
+      await Promise.all(rows.slice(i, i + 8).map(async (s: any) => {
+        try {
+          const [p, a] = await Promise.all([profile(s.char_name), s.alt_name ? profile(s.alt_name) : Promise.resolve(null)]);
+          const cp = num(p?.CombatPower);
+          if (!cp) { failed.push(s.char_name); return; }
+          const next = { ...s, combat_power: cp, updated_at: new Date().toISOString() };
+          if (num(p.ItemAvgLevel)) next.item_level = num(p.ItemAvgLevel);
+          if (p.GuildName === guilds.main || p.GuildName === guilds.sub) next.guild = p.GuildName;
+          if (Math.round(+s.combat_power) !== Math.round(cp)) changed.push({ id: s.id, nick: s.char_name, before: +s.combat_power, after: cp });
+          const altCp = num(a?.CombatPower);
+          if (s.alt_name && altCp) {
+            next.alt_power = altCp;
+            if (Math.round(+s.alt_power) !== Math.round(altCp)) changed.push({ id: s.id, nick: s.alt_name, before: +s.alt_power, after: altCp });
+          }
+          touched.push(next);
+        } catch (e) {
+          // 조회 한도에 걸리면 거기서 멈추고, 그때까지 받은 것만 반영한다
+          if (e instanceof Fail && e.status === 429) limited = true;
+          else if (e instanceof Fail && e.status >= 500 && !touched.length && !failed.length) throw e;
+          else failed.push(s.char_name);
+        }
+      }));
+    }
+    if (touched.length) await db('POST', 'wb_signups', touched, 'resolution=merge-duplicates');
+    return { ok: true, total: rows.length, checked: touched.length, changed, failed, limited };
+  }
   if (action === 'remove_signup') {
     if (typeof b.id !== 'string' || !/^[0-9a-f-]{36}$/.test(b.id)) throw new Fail('신청 내역을 찾을 수 없습니다');
     await db('DELETE', `wb_signups?id=eq.${b.id}&week_start=eq.${w.week_start}`);

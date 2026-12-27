@@ -215,6 +215,19 @@ with sync_playwright() as pw:
     a.reload()
     a.wait_for_selector('.party')
     eq([names(i) for i in range(10)], before, '새로 고침해도 배치 유지')
+    # 전투력 다시 조회: 편성·대기 44명만 조회, 바뀐 캐릭터 표시, 배치는 그대로
+    members = [sorted(names(i)) for i in range(10)]
+    eq(a.locator('.m:has-text("새벽감자") .mono').inner_text(), '15,820', '조회 전 전투력')
+    a.click('text=전투력 다시 조회')
+    a.wait_for_selector('.power')
+    t = a.inner_text('.power')
+    ok('전투력 44명 다시 조회 · 바뀐 캐릭터 3개' in t, '전투력 다시 조회 결과: ' + t.split('\n')[0])
+    ok('새벽감자 15,820 → 16,320' in t and '주먹왕모코코 12,190 → 12,690' in t and '활쏘는매 8,820 → 9,320' in t, '바뀐 캐릭터의 전·후 전투력 표시')
+    eq(a.locator('.m:has-text("새벽감자") .mono').inner_text(), '16,320', '편성표에 새 전투력 반영')
+    eq([sorted(names(i)) for i in range(10)], members, '전투력을 다시 조회해도 파티 배치는 그대로')
+    a.screenshot(path=SHOTS + '/09b-power.png')
+    a.click('[data-act="power-close"]')
+    eq(a.locator('.power').count(), 0, '결과 닫기')
 
     print('5. 길드원: 편성표')
     m.goto(BASE + '/')

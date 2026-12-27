@@ -138,6 +138,28 @@ eq([r.week.confirmed.hour, r.layout, r.week.published], [22, null, false], '시�
 await call({ action: 'unconfirm', token: A });
 r = await call({ action: 'state', token: M });
 eq([r.week.confirmed, r.week.closed], [null, false], '확정 취소하면 다시 신청 가능');
+// 전투력 다시 조회
+r = await call({ action: 'refresh_power', token: M });
+eq(r.status, 403, '길드원은 전투력 다시 조회 불가');
+await call({ action: 'signup', token: A, name: '새벽감자', alt: '감자도화가', slots: ['2027-01-01/21'] });
+lostark.rosters.me[0]._cp = '16,010.50'; lostark.rosters.me[1]._cp = '6,500'; lostark.rosters.sup[0]._cp = '14,900.4';
+r = await call({ action: 'refresh_power', token: A });
+eq([r.total, r.checked, r.changed.map((c) => [c.nick, c.before, c.after]), r.failed, r.limited], [2, 2, [['새벽감자', 15820.44, 16010.5], ['감자도화가', 6340.1, 6500]], [], false], '전투력 다시 조회: 바뀐 캐릭터만 알려 줌');
+r = await call({ action: 'state', token: A });
+eq([r.signups.length, r.signups[0].cp, r.signups[0].alt.cp, r.signups[0].slots, r.signups[0].id === ids[0], r.signups[1].cp], [2, 16010.5, 6500, ['2027-01-01/21'], true, 14900.4], '조회한 전투력만 바뀌고 신청 내용은 그대로');
+tables.wb_signups[1].char_name = '없는캐릭터';
+r = await call({ action: 'refresh_power', token: A, ids: [ids[1]] });
+eq([r.total, r.checked, r.failed], [1, 0, ['없는캐릭터']], '조회 안 되는 캐릭터는 그대로 두고 알려 줌');
+tables.wb_signups[1].char_name = '노래하는고래';
+lostark.status = 429;
+r = await call({ action: 'refresh_power', token: A });
+eq([r.status, r.checked, r.limited], [200, 0, true], '조회 한도에 걸리면 멈추고 알려 줌');
+lostark.status = 503;
+r = await call({ action: 'refresh_power', token: A });
+eq([r.status, r.error], [503, '로스트아크가 점검 중입니다'], '점검 중이면 그대로 안내');
+lostark.status = 200;
+lostark.rosters.me[0]._cp = '15,820.44'; lostark.rosters.me[1]._cp = '6,340.10'; lostark.rosters.sup[0]._cp = '14,900';
+await call({ action: 'signup', token: A, name: '감자배마', slots: ['2027-01-01/21'] });
 r = await call({ action: 'remove_signup', token: A, id: ids[1] });
 eq(tables.wb_signups.length, 1, '관리자가 신청 삭제');
 

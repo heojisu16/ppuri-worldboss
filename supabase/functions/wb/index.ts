@@ -1,0 +1,452 @@
+// 뿌리·거목 길드 월드 보스 신청·편성 서버 기능
+// 사이트는 이 기능만 호출하고, 표(wb_*)에는 직접 접근하지 못한다.
+
+const LA = 'https://developer-lostark.game.onstove.com';
+const SUP = ['바드', '홀리나이트', '도화가', '발키리'];
+const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+const MIN_LEVEL = 1700;
+const HOUR = 3600 * 1000;
+const DAY = 24 * HOUR;
+const SESSION_DAYS = 30;
+
+const env = (k: string): string => {
+  const g = globalThis as any;
+  return (g.Deno ? g.Deno.env.get(k) : g.process?.env?.[k]) ?? '';
+};
+
+class Fail extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const CORS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type',
+  'access-control-allow-methods': 'POST, GET, OPTIONS',
+  'access-control-max-age': '86400',
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...CORS, 'content-type': 'application/json; charset=utf-8' } });
+
+// ---------- 날짜 (한국 시각 기준) ----------
+const ymd = (d: Date) => d.toISOString().slice(0, 10);
+const addDays = (date: string, n: number) => ymd(new Date(Date.parse(date + 'T00:00:00Z') + n * DAY));
+// 한국 날짜·시각 → 절대 시각(ms)
+const kstAt = (date: string, h: number, m = 0, s = 0) => Date.parse(date + 'T00:00:00Z') - 9 * HOUR + h * HOUR + m * 60000 + s * 1000;
+// 주간 초기화(수요일 06:00)가 지난 가장 최근 수요일
+function cycleStart(nowMs: number): string {
+  const t = new Date(nowMs + 9 * HOUR - 6 * HOUR);
+  const back = (t.getUTCDay() - 3 + 7) % 7;
+  return addDays(ymd(t), -back);
+}
+const defaultDeadline = (start: string) => new Date(kstAt(addDays(start, 1), 23, 59, 59)).toISOString();
+function weekLabel(start: string): string {
+  const fri = addDays(start, 2);
+  return `${+fri.slice(5, 7)}월 ${Math.ceil(+fri.slice(8, 10) / 7)}주차`;
+}
+
+// ---------- 저장소 ----------
+function dbKey(): string {
+  const legacy = env('SUPABASE_SERVICE_ROLE_KEY');
+  if (legacy) return legacy;
+  try {
+    const d = JSON.parse(env('SUPABASE_SECRET_KEYS') || '{}');
+    return d.default || (Object.values(d)[0] as string) || '';
+  } catch (_e) {
+    return '';
+  }
+}
+async function db(method: string, path: string, body?: unknown, prefer?: string): Promise<any> {
+  const key = dbKey();
+  const headers: Record<string, string> = { apikey: key, authorization: 'Bearer ' + key, 'content-type': 'application/json' };
+  if (prefer) headers.prefer = prefer;
+  const r = await fetch(env('SUPABASE_URL') + '/rest/v1/' + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await r.text();
+  if (!r.ok) {
+    console.error('db', method, path.split('?')[0], r.status, text.slice(0, 300));
+    throw new Fail('저장 중 문제가 생겼습니다 (' + r.status + ')', 500);
+  }
+  return text ? JSON.parse(text) : null;
+}
+const q = (v: string) => encodeURIComponent(v);
+async function getSettings(): Promise<Record<string, string>> {
+  const rows = await db('GET', 'wb_settings?select=key,value');
+  const out: Record<string, string> = {};
+  rows.forEach((r: any) => { out[r.key] = r.value; });
+  return out;
+}
+const setSetting = (key: string, value: string) =>
+  db('POST', 'wb_settings', [{ key, value, updated_at: new Date().toISOString() }], 'resolution=merge-duplicates');
+
+// ---------- 비밀번호·입장 ----------
+const b64 = (buf: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(buf as ArrayBuffer)));
+const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function sha256hex(s: string): Promise<string> {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+async function pbkdf2(pw: string, salt: Uint8Array, iter: number): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, key, 256));
+}
+async function hashPw(pw: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iter = 100000;
+  return `pbkdf2$${iter}$${b64(salt)}$${b64(await pbkdf2(pw, salt, iter))}`;
+}
+// 길이와 상관없이 같은 시간에 비교
+async function sameText(a: string, b: string): Promise<boolean> {
+  const [x, y] = await Promise.all([sha256hex('wb:' + a), sha256hex('wb:' + b)]);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x.charCodeAt(i) ^ y.charCodeAt(i);
+  return diff === 0;
+}
+async function verifyPw(pw: string, stored: string): Promise<boolean> {
+  const p = stored.split('$');
+  if (p.length !== 4 || p[0] !== 'pbkdf2') return false;
+  const got = await pbkdf2(pw, unb64(p[2]), +p[1]);
+  return sameText(b64(got), p[3]);
+}
+// 사이트에서 바꾼 비밀번호가 있으면 그것을, 없으면 처음 등록해 둔 값을 쓴다
+async function matches(pw: string, role: 'admin' | 'member', st: Record<string, string>): Promise<boolean> {
+  if (!pw) return false;
+  const stored = st[role + '_pw'];
+  if (stored) return verifyPw(pw, stored);
+  const first = env(role === 'admin' ? 'ADMIN_PASSWORD' : 'MEMBER_PASSWORD');
+  return first ? sameText(pw, first) : false;
+}
+async function roleOf(pw: string): Promise<'admin' | 'member' | null> {
+  const st = await getSettings();
+  if (await matches(pw, 'admin', st)) return 'admin';
+  if (await matches(pw, 'member', st)) return 'member';
+  return null;
+}
+async function sessionRole(token: unknown): Promise<'admin' | 'member' | null> {
+  if (typeof token !== 'string' || token.length < 20) return null;
+  const rows = await db('GET', `wb_sessions?token_hash=eq.${await sha256hex(token)}&select=role,expires_at`);
+  if (!rows.length || Date.parse(rows[0].expires_at) < Date.now()) return null;
+  return rows[0].role;
+}
+
+// ---------- 주차 ----------
+async function targetWeek(nowMs: number): Promise<any> {
+  const cur = cycleStart(nowMs);
+  const row = (await db('GET', `wb_weeks?week_start=eq.${cur}`))[0];
+  let target = cur;
+  if (row && row.confirmed_day) {
+    // 확정한 시간이 지나면 다음 주 신청으로 넘어감
+    if (nowMs > kstAt(row.confirmed_day, row.confirmed_hour) + 3 * HOUR) target = addDays(cur, 7);
+  } else {
+    // 마감이 지났는데 신청이 한 건도 없으면 다음 주 신청으로 넘어감
+    const deadline = Date.parse(row ? row.deadline : defaultDeadline(cur));
+    if (nowMs > deadline) {
+      const any = await db('GET', `wb_signups?week_start=eq.${cur}&select=id&limit=1`);
+      if (!any.length) target = addDays(cur, 7);
+    }
+  }
+  let w = target === cur ? row : (await db('GET', `wb_weeks?week_start=eq.${target}`))[0];
+  if (!w) {
+    await db('POST', 'wb_weeks', [{ week_start: target, deadline: defaultDeadline(target) }], 'resolution=ignore-duplicates');
+    w = (await db('GET', `wb_weeks?week_start=eq.${target}`))[0];
+  }
+  return w;
+}
+// 월드 보스 요일(금·일·화)과 여는 시간: 평일 18~23시, 주말·공휴일 14~23시
+async function weekDays(start: string): Promise<any[]> {
+  const dates = [2, 4, 6].map((n) => addDays(start, n));
+  const hol = await db('GET', `wb_holidays?day=in.(${dates.join(',')})&select=day,name`);
+  return dates.map((date) => {
+    const dow = new Date(date + 'T00:00:00Z').getUTCDay();
+    const h = hol.find((x: any) => x.day === date);
+    const kind = h ? '공휴일' : dow === 0 ? '주말' : '평일';
+    return { date, dow: DOW[dow], md: `${+date.slice(5, 7)}/${+date.slice(8, 10)}`, kind, holiday: !!h, from: kind === '평일' ? 18 : 14, to: 23 };
+  });
+}
+function openSlots(days: any[]): string[] {
+  const out: string[] = [];
+  days.forEach((d) => { for (let h = d.from; h <= d.to; h++) out.push(`${d.date}/${h}`); });
+  return out;
+}
+const guildNames = (st: Record<string, string>) => ({ main: st.guild_main || '뿌리', sub: st.guild_sub || '거목' });
+const isClosed = (w: any, nowMs: number) => !!w.confirmed_day || nowMs > Date.parse(w.deadline);
+const pub = (s: any, withSlots: boolean, open: string[]) => ({
+  id: s.id,
+  rosterKey: s.roster_key,
+  nick: s.char_name,
+  cls: s.class_name,
+  role: s.role,
+  cp: +s.combat_power,
+  ilvl: +s.item_level,
+  guild: s.guild,
+  alt: s.alt_name ? { nick: s.alt_name, cls: s.alt_class, cp: +s.alt_power } : null,
+  ...(withSlots ? { slots: (s.slots || []).filter((x: string) => open.includes(x)) } : {}),
+});
+
+// ---------- 로스트아크 ----------
+async function la(path: string): Promise<any> {
+  const key = env('LOSTARK_API_KEY').trim().replace(/^bearer\s+/i, '');
+  if (!key) throw new Fail('로스트아크 API 키가 등록되지 않았습니다', 500);
+  const r = await fetch(LA + path, { headers: { accept: 'application/json', authorization: 'bearer ' + key } });
+  if (r.status === 401 || r.status === 403) throw new Fail('로스트아크 API 키가 올바르지 않습니다', 502);
+  if (r.status === 429) throw new Fail('조회가 몰려 있습니다. 1분 뒤 다시 시도해 주세요', 429);
+  if (r.status === 503) throw new Fail('로스트아크가 점검 중입니다', 503);
+  if (!r.ok) throw new Fail('로스트아크 조회에 실패했습니다 (' + r.status + ')', 502);
+  return r.json();
+}
+const num = (v: unknown) => {
+  const n = parseFloat(String(v ?? '').replace(/,/g, ''));
+  return isFinite(n) ? n : 0;
+};
+const validName = (v: unknown): v is string => typeof v === 'string' && /^[0-9A-Za-z가-힣]{2,12}$/.test(v);
+// 원정대 캐릭터 목록: 1700 이상 가운데 아이템 레벨 높은 순으로 limit개의 전투력·길드를 조회
+async function fetchRoster(name: string, limit: number): Promise<any> {
+  const sib = await la('/characters/' + q(name) + '/siblings');
+  if (!Array.isArray(sib) || !sib.length) throw new Fail('캐릭터를 찾을 수 없습니다', 404);
+  const all = sib.map((c: any) => ({ nick: c.CharacterName as string, cls: c.CharacterClassName as string, ilvl: num(c.ItemAvgLevel) }));
+  const eligible = all.filter((c) => c.ilvl >= MIN_LEVEL).sort((a, b) => b.ilvl - a.ilvl);
+  const top = eligible.slice(0, limit);
+  const profs = await Promise.all(top.map((c) => la('/armories/characters/' + q(c.nick) + '/profiles')));
+  const chars = top.map((c, i) => ({
+    nick: c.nick,
+    cls: c.cls,
+    ilvl: c.ilvl,
+    cp: num(profs[i]?.CombatPower),
+    guild: (profs[i]?.GuildName as string) || '',
+    sup: SUP.includes(c.cls),
+  }));
+  const names = all.map((c) => c.nick).sort();
+  const row = { roster_key: names[0], names, data: { chars, more: eligible.length - top.length, low: all.length - eligible.length }, fetched_at: new Date().toISOString() };
+  await db('POST', 'wb_rosters', [row], 'resolution=merge-duplicates');
+  return row;
+}
+async function getRoster(name: string, maxAgeMs: number, limit = 8): Promise<any> {
+  const rows = await db('GET', `wb_rosters?names=cs.${q('{' + name + '}')}&order=fetched_at.desc&limit=1`);
+  const hit = rows[0];
+  // 저장해 둔 목록이 최근 것이고, 더 보기를 눌렀을 때 빠진 캐릭터가 없으면 그대로 씀
+  if (hit && Date.now() - Date.parse(hit.fetched_at) < maxAgeMs && (limit <= hit.data.chars.length || hit.data.more === 0)) return hit;
+  return fetchRoster(name, limit);
+}
+
+// ---------- 처리 ----------
+async function handle(b: any, ip: string): Promise<any> {
+  const action = b.action;
+  const nowMs = Date.now();
+
+  if (action === 'health') {
+    const st = await getSettings();
+    let check: any = null;
+    try { check = JSON.parse(st.lostark_check || 'null'); } catch (_e) { check = null; }
+    // 로스트아크 키 확인은 10분에 한 번만
+    if (env('LOSTARK_API_KEY') && (!check || nowMs - check.at > 10 * 60000)) {
+      let status = 'ok';
+      try { await la('/news/events'); } catch (e) { status = (e as Error).message; }
+      check = { at: nowMs, status };
+      await setSetting('lostark_check', JSON.stringify(check));
+    }
+    return {
+      ok: true,
+      secrets: { api: !!env('LOSTARK_API_KEY'), admin: !!env('ADMIN_PASSWORD') || !!st.admin_pw, member: !!env('MEMBER_PASSWORD') || !!st.member_pw },
+      lostark: check ? check.status : 'API 키 없음',
+    };
+  }
+
+  if (action === 'login') {
+    const ipHash = await sha256hex('wb-ip:' + ip);
+    const since = new Date(nowMs - 10 * 60000).toISOString();
+    const fails = await db('GET', `wb_login_attempts?ip_hash=eq.${ipHash}&ok=is.false&at=gt.${q(since)}&select=id`);
+    if (fails.length >= 10) throw new Fail('잠시 후 다시 시도해 주세요', 429);
+    const role = typeof b.password === 'string' && b.password.length <= 64 ? await roleOf(b.password) : null;
+    await db('POST', 'wb_login_attempts', [{ ip_hash: ipHash, ok: !!role }]);
+    if (!role) throw new Fail('비밀번호가 맞지 않습니다', 401);
+    const token = [...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, '0')).join('');
+    await db('POST', 'wb_sessions', [{ token_hash: await sha256hex(token), role, expires_at: new Date(nowMs + SESSION_DAYS * DAY).toISOString() }]);
+    // 지난 기록 정리
+    await db('DELETE', `wb_sessions?expires_at=lt.${q(new Date(nowMs).toISOString())}`);
+    await db('DELETE', `wb_login_attempts?at=lt.${q(new Date(nowMs - DAY).toISOString())}`);
+    return { token, role };
+  }
+
+  const role = await sessionRole(b.token);
+  if (!role) throw new Fail('다시 입장해 주세요', 401);
+  const admin = role === 'admin';
+  const needAdmin = () => { if (!admin) throw new Fail('관리자만 할 수 있습니다', 403); };
+
+  if (action === 'logout') {
+    await db('DELETE', `wb_sessions?token_hash=eq.${await sha256hex(b.token)}`);
+    return { ok: true };
+  }
+
+  if (action === 'change_password') {
+    needAdmin();
+    const target = b.target === 'admin' ? 'admin' : b.target === 'member' ? 'member' : null;
+    if (!target) throw new Fail('바꿀 대상을 골라 주세요');
+    const next = b.next;
+    if (typeof next !== 'string' || next.length < 4 || next.length > 64) throw new Fail('새 비밀번호는 4~64자로 정해 주세요');
+    const st = await getSettings();
+    if (typeof b.current !== 'string' || !(await matches(b.current, 'admin', st))) throw new Fail('현재 관리자 비밀번호가 맞지 않습니다', 403);
+    const other = target === 'admin' ? 'member' : 'admin';
+    if (await matches(next, other, st)) throw new Fail('관리자와 길드원 비밀번호는 서로 달라야 합니다');
+    await setSetting(target + '_pw', await hashPw(next));
+    // 바뀐 쪽은 다시 입장해야 함 (지금 쓰는 관리자 입장은 유지)
+    await db('DELETE', `wb_sessions?role=eq.${target}&token_hash=neq.${await sha256hex(b.token)}`);
+    return { ok: true };
+  }
+
+  const st = await getSettings();
+  const guilds = guildNames(st);
+  const w = await targetWeek(nowMs);
+  const days = await weekDays(w.week_start);
+  const open = openSlots(days);
+  const closed = isClosed(w, nowMs);
+  const signupsOf = () => db('GET', `wb_signups?week_start=eq.${w.week_start}&order=created_at.asc`);
+  const patchWeek = (patch: Record<string, unknown>) =>
+    db('PATCH', `wb_weeks?week_start=eq.${w.week_start}`, { ...patch, updated_at: new Date().toISOString() });
+
+  if (action === 'state') {
+    const rows = await signupsOf();
+    return {
+      role,
+      now: nowMs,
+      guilds,
+      week: {
+        start: w.week_start,
+        label: weekLabel(w.week_start),
+        deadline: w.deadline,
+        closed,
+        days,
+        confirmed: w.confirmed_day ? { date: w.confirmed_day, hour: w.confirmed_hour } : null,
+        published: w.published,
+        opener: w.opener,
+        gather: w.gather,
+      },
+      signups: rows.map((s: any) => pub(s, admin, open)),
+      layout: admin || w.published ? w.layout : null,
+    };
+  }
+
+  if (action === 'lookup') {
+    if (!validName(b.name)) throw new Fail('캐릭터 이름을 확인해 주세요');
+    const roster = await getRoster(b.name, 2 * 60000, b.all ? 20 : 8);
+    const mine = (await db('GET', `wb_signups?week_start=eq.${w.week_start}&roster_key=eq.${q(roster.roster_key)}`))[0];
+    return { rosterKey: roster.roster_key, chars: roster.data.chars, more: roster.data.more, low: roster.data.low, guilds, mine: mine ? pub(mine, true, open) : null };
+  }
+
+  if (action === 'signup') {
+    if (closed && !admin) throw new Fail('신청이 마감되었습니다', 403);
+    if (!validName(b.name)) throw new Fail('캐릭터를 골라 주세요');
+    let roster = await getRoster(b.name, 30 * 60000);
+    if (!roster.data.chars.some((c: any) => c.nick === b.name)) roster = await getRoster(b.name, 30 * 60000, 20);
+    const chars: any[] = roster.data.chars;
+    const me = chars.find((c) => c.nick === b.name);
+    if (!me) throw new Fail('신청할 수 없는 캐릭터입니다');
+    if (me.guild !== guilds.main && me.guild !== guilds.sub) {
+      throw new Fail(`길드가 '${me.guild || '없음'}'(으)로 확인됩니다. ${guilds.main}·${guilds.sub} 길드원만 신청할 수 있습니다`, 403);
+    }
+    const sRole = me.sup && b.role !== 'D' ? 'S' : 'D';
+    let alt: any = null;
+    if (sRole === 'D' && b.alt) {
+      alt = chars.find((c) => c.nick === b.alt && c.sup && c.nick !== me.nick);
+      if (!alt) throw new Fail('서포터 대체 캐릭터를 확인해 주세요');
+    }
+    const slots = Array.isArray(b.slots) ? [...new Set(b.slots as string[])].filter((x) => open.includes(x)) : [];
+    if (!slots.length) throw new Fail('가능한 시간을 하나 이상 골라 주세요');
+    const row = {
+      week_start: w.week_start,
+      roster_key: roster.roster_key,
+      char_name: me.nick,
+      class_name: me.cls,
+      role: sRole,
+      combat_power: me.cp,
+      item_level: me.ilvl,
+      guild: me.guild,
+      alt_name: alt ? alt.nick : null,
+      alt_class: alt ? alt.cls : null,
+      alt_power: alt ? alt.cp : null,
+      slots,
+      updated_at: new Date().toISOString(),
+    };
+    const saved = await db('POST', 'wb_signups?on_conflict=week_start,roster_key', [row], 'resolution=merge-duplicates,return=representation');
+    return { ok: true, signup: pub(saved[0], true, open) };
+  }
+
+  if (action === 'cancel') {
+    if (closed && !admin) throw new Fail('신청이 마감되어 취소할 수 없습니다. 관리자에게 알려 주세요', 403);
+    if (typeof b.rosterKey !== 'string' || !b.rosterKey) throw new Fail('신청 내역을 찾을 수 없습니다');
+    await db('DELETE', `wb_signups?week_start=eq.${w.week_start}&roster_key=eq.${q(b.rosterKey)}`);
+    return { ok: true };
+  }
+
+  // ----- 아래는 관리자 전용 -----
+  needAdmin();
+
+  if (action === 'confirm') {
+    const key = `${b.date}/${b.hour}`;
+    if (!open.includes(key)) throw new Fail('열려 있지 않은 시간입니다');
+    const same = w.confirmed_day === b.date && w.confirmed_hour === b.hour;
+    await patchWeek(same ? {} : { confirmed_day: b.date, confirmed_hour: b.hour, layout: null, published: false });
+    return { ok: true };
+  }
+  if (action === 'unconfirm') {
+    await patchWeek({ confirmed_day: null, confirmed_hour: null, layout: null, published: false });
+    return { ok: true };
+  }
+  if (action === 'save_layout') {
+    const L = b.layout;
+    const okIds = (a: unknown) => Array.isArray(a) && a.length <= 80 && a.every((x) => typeof x === 'string' && x.length <= 40);
+    if (!L || !Array.isArray(L.parties) || L.parties.length > 12 || !L.parties.every((p: unknown) => okIds(p) && (p as unknown[]).length <= 4) || !okIds(L.wait) || !okIds(L.conv || [])) {
+      throw new Fail('편성 내용을 저장할 수 없습니다');
+    }
+    await patchWeek({ layout: { parties: L.parties, wait: L.wait, conv: L.conv || [], syn: L.syn !== false } });
+    return { ok: true };
+  }
+  if (action === 'publish') {
+    if (b.on && !w.layout) throw new Fail('편성을 먼저 저장해 주세요');
+    await patchWeek({ published: !!b.on });
+    return { ok: true };
+  }
+  if (action === 'set_meta') {
+    const patch: Record<string, unknown> = {};
+    if (typeof b.opener === 'string') patch.opener = b.opener.slice(0, 20);
+    if (typeof b.gather === 'string') patch.gather = b.gather.slice(0, 40);
+    if (typeof b.deadline === 'string' && !isNaN(Date.parse(b.deadline))) patch.deadline = new Date(Date.parse(b.deadline)).toISOString();
+    await patchWeek(patch);
+    return { ok: true };
+  }
+  if (action === 'holiday') {
+    const d = days.find((x) => x.date === b.date);
+    if (!d || d.dow === '일') throw new Fail('평일만 공휴일로 바꿀 수 있습니다');
+    if (b.on) await db('POST', 'wb_holidays', [{ day: b.date, name: '공휴일' }], 'resolution=ignore-duplicates');
+    else await db('DELETE', `wb_holidays?day=eq.${b.date}`);
+    return { ok: true };
+  }
+  if (action === 'remove_signup') {
+    if (typeof b.id !== 'string' || !/^[0-9a-f-]{36}$/.test(b.id)) throw new Fail('신청 내역을 찾을 수 없습니다');
+    await db('DELETE', `wb_signups?id=eq.${b.id}&week_start=eq.${w.week_start}`);
+    return { ok: true };
+  }
+  throw new Fail('알 수 없는 요청입니다', 404);
+}
+
+async function handler(req: Request): Promise<Response> {
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+  try {
+    let body: any = {};
+    if (req.method === 'GET') body = { action: new URL(req.url).searchParams.get('action') || 'health' };
+    else body = await req.json().catch(() => ({}));
+    if (req.method === 'GET' && body.action !== 'health') throw new Fail('알 수 없는 요청입니다', 404);
+    const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';
+    return json(await handle(body || {}, ip));
+  } catch (e) {
+    if (e instanceof Fail) return json({ error: e.message }, e.status);
+    console.error('wb', e);
+    return json({ error: '처리 중 문제가 생겼습니다' }, 500);
+  }
+}
+
+const D = (globalThis as any).Deno;
+if (D && typeof D.serve === 'function') D.serve(handler);
+
+export { handler, cycleStart, kstAt, addDays, defaultDeadline, weekLabel, hashPw, verifyPw };

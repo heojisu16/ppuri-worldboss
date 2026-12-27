@@ -1,0 +1,109 @@
+// 검증용 가짜 환경: Supabase 저장소(PostgREST)와 로스트아크 API를 흉내 낸다.
+export const tables = { wb_settings: [], wb_sessions: [], wb_login_attempts: [], wb_holidays: [], wb_weeks: [], wb_signups: [], wb_rosters: [] };
+const PK = { wb_settings: ['key'], wb_sessions: ['token_hash'], wb_login_attempts: ['id'], wb_holidays: ['day'], wb_weeks: ['week_start'], wb_signups: ['id'], wb_rosters: ['roster_key'] };
+const DEFAULTS = {
+  wb_weeks: () => ({ confirmed_day: null, confirmed_hour: null, layout: null, published: false, opener: '', gather: '' }),
+  wb_signups: () => ({ id: crypto.randomUUID(), created_at: new Date(Date.now()).toISOString() }),
+  wb_login_attempts: () => ({ id: Math.floor(Math.random() * 1e9), at: new Date(Date.now()).toISOString() }),
+};
+export const lostark = { status: 200, calls: 0, rosters: {} }; // rosters: 이름 → [{CharacterName, CharacterClassName, ItemAvgLevel, _cp, _guild}]
+
+function match(row, filters) {
+  return filters.every(([col, expr]) => {
+    const v = row[col];
+    const dot = expr.indexOf('.');
+    const op = expr.slice(0, dot);
+    const arg = expr.slice(dot + 1);
+    if (op === 'eq') return String(v) === arg;
+    if (op === 'neq') return String(v) !== arg;
+    if (op === 'gt') return String(v) > arg;
+    if (op === 'lt') return String(v) < arg;
+    if (op === 'is') return String(v) === arg;
+    if (op === 'in') return arg.slice(1, -1).split(',').includes(String(v));
+    if (op === 'cs') return arg.slice(1, -1).split(',').every((x) => (v || []).includes(x));
+    throw new Error('가짜 저장소가 모르는 조건: ' + expr);
+  });
+}
+
+function rest(method, url, init) {
+  const u = new URL(url);
+  const table = u.pathname.split('/').pop();
+  if (!tables[table]) return new Response('{"message":"no table"}', { status: 404 });
+  const params = [...u.searchParams.entries()];
+  const filters = params.filter(([k]) => !['select', 'order', 'limit', 'on_conflict'].includes(k));
+  const prefer = (init.headers.prefer || '');
+  if (!init.headers.apikey) return new Response('{"message":"no key"}', { status: 401 });
+  if (method === 'GET') {
+    let rows = tables[table].filter((r) => match(r, filters));
+    const order = u.searchParams.get('order');
+    if (order) {
+      const [col, dir] = order.split('.');
+      rows = rows.slice().sort((a, b) => (a[col] < b[col] ? -1 : a[col] > b[col] ? 1 : 0) * (dir === 'desc' ? -1 : 1));
+    }
+    const limit = u.searchParams.get('limit');
+    if (limit) rows = rows.slice(0, +limit);
+    return new Response(JSON.stringify(rows), { status: 200 });
+  }
+  if (method === 'POST') {
+    const body = JSON.parse(init.body);
+    const conflict = (u.searchParams.get('on_conflict') || PK[table].join(',')).split(',');
+    const out = [];
+    for (const item of body) {
+      const row = { ...(DEFAULTS[table] ? DEFAULTS[table]() : {}), ...item };
+      const hit = tables[table].find((r) => conflict.every((c) => String(r[c]) === String(row[c])));
+      if (hit) {
+        if (prefer.includes('merge-duplicates')) { Object.assign(hit, item); out.push(hit); }
+        else if (prefer.includes('ignore-duplicates')) { /* 그대로 둠 */ }
+        else return new Response('{"message":"duplicate key"}', { status: 409 });
+      } else { tables[table].push(row); out.push(row); }
+    }
+    return new Response(prefer.includes('return=representation') ? JSON.stringify(out) : '', { status: 201 });
+  }
+  if (method === 'PATCH') {
+    const body = JSON.parse(init.body);
+    tables[table].filter((r) => match(r, filters)).forEach((r) => Object.assign(r, body));
+    return new Response(null, { status: 204 });
+  }
+  if (method === 'DELETE') {
+    tables[table] = tables[table].filter((r) => !match(r, filters));
+    return new Response(null, { status: 204 });
+  }
+  return new Response('', { status: 405 });
+}
+
+function game(url, init) {
+  lostark.calls++;
+  if (init.headers.authorization !== 'bearer TESTKEY') return new Response('', { status: 401 });
+  if (lostark.status !== 200) return new Response('', { status: lostark.status });
+  const path = decodeURIComponent(new URL(url).pathname);
+  if (path === '/news/events') return new Response('[]', { status: 200 });
+  let m = path.match(/^\/characters\/(.+)\/siblings$/);
+  if (m) {
+    const r = Object.values(lostark.rosters).find((list) => list.some((c) => c.CharacterName === m[1]));
+    return new Response(JSON.stringify(r ? r.map((c) => ({ ServerName: '루페온', CharacterName: c.CharacterName, CharacterLevel: 70, CharacterClassName: c.CharacterClassName, ItemAvgLevel: c.ItemAvgLevel })) : null), { status: 200 });
+  }
+  m = path.match(/^\/armories\/characters\/(.+)\/profiles$/);
+  if (m) {
+    for (const list of Object.values(lostark.rosters)) {
+      const c = list.find((x) => x.CharacterName === m[1]);
+      if (c) return new Response(JSON.stringify({ CharacterName: c.CharacterName, CharacterClassName: c.CharacterClassName, ItemAvgLevel: c.ItemAvgLevel, CombatPower: c._cp, GuildName: c._guild }), { status: 200 });
+    }
+    return new Response('null', { status: 200 });
+  }
+  return new Response('', { status: 404 });
+}
+
+export function install() {
+  process.env.SUPABASE_URL = 'http://db.test';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'service';
+  process.env.LOSTARK_API_KEY = 'TESTKEY';
+  process.env.ADMIN_PASSWORD = 'admin-first';
+  process.env.MEMBER_PASSWORD = 'member-first';
+  globalThis.fetch = async (url, init = {}) => {
+    const s = String(url);
+    init.headers = init.headers || {};
+    if (s.startsWith('http://db.test/rest/v1/')) return rest(init.method || 'GET', s, init);
+    if (s.startsWith('https://developer-lostark.game.onstove.com')) return game(s, init);
+    throw new Error('검증 중 허용하지 않은 주소: ' + s);
+  };
+}

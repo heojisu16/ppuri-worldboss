@@ -6,6 +6,7 @@ import { install, tables, lostark, discord } from './fake.mjs';
 install();
 process.env.ADMIN_PASSWORD = 'local-admin-test';
 process.env.MEMBER_PASSWORD = 'local-member-test';
+process.env.DISCORD_WEBHOOK_URL = ''; // 웹후크 주소는 화면에서 등록해 본다
 const api = await import('../supabase/functions/wb/index.ts');
 const ROOT = path.resolve(import.meta.dirname, '..');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };

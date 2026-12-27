@@ -106,7 +106,11 @@ export function install() {
     init.headers = init.headers || {};
     if (s.startsWith('http://db.test/rest/v1/')) return rest(init.method || 'GET', s, init);
     if (s.startsWith('https://developer-lostark.game.onstove.com')) return game(s, init);
-    if (s.startsWith('https://discord.com/api/webhooks/123456789/test-TOKEN_value?')) {
+    if (s.startsWith('https://discord.com/api/webhooks/')) {
+      // 알고 있는 웹후크 하나만 살아 있는 것으로 친다
+      const known = s.split('?')[0] === 'https://discord.com/api/webhooks/123456789/test-TOKEN_value';
+      if (!known) return new Response('{"message":"Unknown Webhook"}', { status: 404 });
+      if ((init.method || 'GET') === 'GET') return new Response(JSON.stringify({ id: '123456789', name: '월드보스 알림' }), { status: discord.status });
       if (discord.status === 200) discord.sent.push(JSON.parse(init.body));
       return new Response('{}', { status: discord.status });
     }

@@ -81,7 +81,12 @@ with sync_playwright() as pw:
     # ----- 관리자 (PC 크기) -----
     a = new_page(1440, 900, 1.25)
     login(a, ADMIN)
-    shot(a, 'home-admin', ['.menu a:nth-child(1)', '.menu a:nth-child(2)', '.menu a:nth-child(3)', '.menu a:nth-child(4)'], clip='content')
+    shot(a, 'home-admin', ['.menu a:nth-child(1)', '.menu a:nth-child(2)', '.menu a:nth-child(3)', '.menu a:nth-child(4)', '.menu a:nth-child(5)'], clip='content')
+    a.goto(BASE + '/#/discord'); a.wait_for_selector('#hook')
+    a.fill('#hook', 'https://discord.com/api/webhooks/123456789/test-TOKEN_value'); a.click('form[data-form="discord"] button')
+    a.wait_for_function("document.getElementById('hook-state').textContent.includes('등록됨')")
+    shot(a, 'discord', ['#hook', 'form[data-form="discord"] button', '#hook-state', '[data-act="discord-test"]', '[data-act="discord-clear"]'], clip='content')
+    a.goto(BASE + '/'); a.wait_for_selector('.menu')
     a.click('text=시간 확정'); a.wait_for_selector('.heat')
     a.click('[data-act="slot-sel"][data-v="2027-01-01/21"]')
     shot(a, 'slots', ['[data-act="deadline-open"]', '[data-act="discord-notice"]', ('.heat-row:nth-child(2) .heat-day label', -6, 16), '.cell.best', '.side .tiles', '[data-act="confirm"]', '.main.card .between .btn', '.t thead th:nth-child(7)', '.t tbody tr:first-child .x'])

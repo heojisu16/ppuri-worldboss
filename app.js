@@ -157,6 +157,7 @@
       menu += '<a class="btn big" href="#/slots">시간 확정</a>';
       menu += '<a class="btn big" href="#/parties">파티 편성</a>';
       menu += '<a class="btn big quiet" href="#/password">비밀번호 변경</a>';
+      menu += '<a class="btn big quiet" href="#/discord">디스코드 설정</a>';
     } else {
       menu += '<a class="btn big" href="#/parties">편성표 보기</a>';
     }
@@ -478,7 +479,7 @@
       '신청하기: ' + siteUrl()].join('\n');
   }
   function sendDiscord(text, ask, done) {
-    if (!S.data.discord) { toast('디스코드 웹훅 주소가 아직 등록되지 않았습니다'); return; }
+    if (!S.data.discord) { toast('디스코드 웹후크 주소를 먼저 등록해 주세요'); location.hash = '#/discord'; return; }
     if (!confirm(ask)) return;
     run(api('discord_send', { text: text }), done).then(function () { /* 안내는 run에서 */ }, function () { /* 안내는 run에서 */ });
   }
@@ -652,6 +653,23 @@
       '</main>';
   }
 
+  // ---------- 화면: 디스코드 설정 (관리자) ----------
+  function viewDiscord() {
+    var d = S.data;
+    return '<main class="phone">' +
+      '<div class="head"><div><p class="eyebrow"><a href="#/">← ' + esc(d.week.label) + '</a></p><h1>디스코드 설정</h1></div></div>' +
+      '<div class="card stack" id="hook-state"><b>' + (d.discord ? '등록됨 · 주소 끝자리 ' + esc(d.discordTail) : '등록된 웹후크 주소가 없습니다') + '</b>' +
+      (d.discord ? '<div class="row"><button class="btn small" data-act="discord-test">테스트 글 보내기</button><button class="btn small" data-act="discord-clear">등록 해제</button></div>' : '') + '</div>' +
+      '<form class="card stack" data-form="discord">' +
+      '<label class="label" for="hook">' + (d.discord ? '새 웹후크 주소로 바꾸기' : '웹후크 주소') + '</label>' +
+      '<input id="hook" class="input" type="url" inputmode="url" autocomplete="off" spellcheck="false" maxlength="300" placeholder="https://discord.com/api/webhooks/…" required>' +
+      '<p class="err" id="hook-err"></p>' +
+      '<button class="btn primary big">저장</button>' +
+      '</form>' +
+      '<p class="note">디스코드에서 글을 받을 채널의 편집(톱니) → 연동 → 웹후크 → 새 웹후크 → 웹후크 URL 복사로 주소를 받습니다.<br>이 주소를 아는 사람은 누구나 그 채널에 글을 올릴 수 있으니 다른 곳에 공유하지 마세요.</p>' +
+      '</main>';
+  }
+
   // ---------- 그리기·이동 ----------
   function route() { return (location.hash || '#/').replace(/^#\/?/, '').split('?')[0]; }
   function render() {
@@ -662,11 +680,12 @@
     else if (!S.data) html = '<main class="phone"><p class="empty">불러오는 중</p></main>';
     else {
       var r = route();
-      if ((r === 'slots' || r === 'password') && !isAdmin()) r = '';
+      if ((r === 'slots' || r === 'password' || r === 'discord') && !isAdmin()) r = '';
       if (r === 'signup') { if (!S.su) S.su = newSignup(); html = viewSignup(); }
       else if (r === 'slots') html = viewSlots();
       else if (r === 'parties') html = viewParties();
       else if (r === 'password') html = viewPassword();
+      else if (r === 'discord') html = viewDiscord();
       else html = viewHome();
     }
     app.innerHTML = html;
@@ -784,6 +803,13 @@
     'discord-layout': function () {
       sendDiscord(discordLayoutText(L.view(S.data.layout, S.data.signups)), '디스코드 채널에 편성표를 보낼까요?', '디스코드에 편성표를 보냈습니다');
     },
+    'discord-test': function () {
+      sendDiscord('**' + S.data.guilds.main + ' 월드 보스** 사이트와 연결되었습니다.\n' + siteUrl(), '채널에 테스트 글을 보낼까요?', '테스트 글을 보냈습니다');
+    },
+    'discord-clear': function () {
+      if (!confirm('웹후크 주소 등록을 해제할까요?')) return;
+      run(api('set_discord', { url: '' }).then(refresh), '등록을 해제했습니다').then(render, function () { /* 안내는 run에서 */ });
+    },
     'discord-notice': function () {
       sendDiscord(discordNoticeText(), '디스코드 채널에 신청 안내를 보낼까요?', '디스코드에 신청 안내를 보냈습니다');
     },
@@ -854,6 +880,22 @@
       if (isNaN(ms)) { toast('마감 시각을 확인해 주세요'); return; }
       S.deadlineOpen = false;
       run(api('set_meta', { deadline: new Date(ms).toISOString() }).then(refresh), '마감을 바꿨습니다').then(render, function () { /* 안내는 run에서 */ });
+    },
+    discord: function (f) {
+      var err = document.getElementById('hook-err');
+      err.textContent = '';
+      app.classList.add('busy');
+      api('set_discord', { url: f.querySelector('#hook').value }).then(function (r) {
+        return refresh().then(function () {
+          app.classList.remove('busy');
+          render();
+          toast('웹후크 주소를 저장했습니다' + (r.name ? ' (' + r.name + ')' : ''));
+        });
+      }).then(null, function (e) {
+        app.classList.remove('busy');
+        var el = document.getElementById('hook-err');
+        if (el) el.textContent = e.message;
+      });
     },
     password: function (f) {
       var cur = f.querySelector('#pw-cur').value;

@@ -171,6 +171,16 @@ function openSlots(days: any[]): string[] {
   days.forEach((d) => { for (let h = d.from; h <= d.to; h++) out.push(`${d.date}/${h}`); });
   return out;
 }
+// 디스코드 웹후크 주소: 사이트에서 등록한 값이 먼저, 없으면 서버에 등록해 둔 값
+const hookOf = (st: Record<string, string>) => (st.discord_webhook || env('DISCORD_WEBHOOK_URL')).trim();
+function hookUrl(raw: string): URL | null {
+  try {
+    const u = new URL(raw.trim());
+    return DISCORD_HOOK.test(u.origin + u.pathname) ? u : null;
+  } catch (_e) {
+    return null;
+  }
+}
 const guildNames = (st: Record<string, string>) => ({ main: st.guild_main || '뿌리', sub: st.guild_sub || '거목' });
 const isClosed = (w: any, nowMs: number) => !!w.confirmed_day || nowMs > Date.parse(w.deadline);
 const pub = (s: any, withSlots: boolean, open: string[]) => ({
@@ -249,7 +259,7 @@ async function handle(b: any, ip: string): Promise<any> {
     }
     return {
       ok: true,
-      secrets: { api: !!env('LOSTARK_API_KEY'), admin: !!env('ADMIN_PASSWORD') || !!st.admin_pw, member: !!env('MEMBER_PASSWORD') || !!st.member_pw, discord: !!env('DISCORD_WEBHOOK_URL') },
+      secrets: { api: !!env('LOSTARK_API_KEY'), admin: !!env('ADMIN_PASSWORD') || !!st.admin_pw, member: !!env('MEMBER_PASSWORD') || !!st.member_pw, discord: !!hookOf(st) },
       lostark: check ? check.status : 'API 키 없음',
     };
   }
@@ -325,7 +335,7 @@ async function handle(b: any, ip: string): Promise<any> {
       },
       signups: rows.map((s: any) => pub(s, admin, open)),
       layout: admin || w.published ? w.layout : null,
-      ...(admin ? { discord: !!env('DISCORD_WEBHOOK_URL') } : {}),
+      ...(admin ? { discord: !!hookOf(st), discordTail: (hookUrl(hookOf(st))?.pathname || '').slice(-4) } : {}),
     };
   }
 
@@ -424,13 +434,28 @@ async function handle(b: any, ip: string): Promise<any> {
     else await db('DELETE', `wb_holidays?day=eq.${b.date}`);
     return { ok: true };
   }
+  if (action === 'set_discord') {
+    // 관리자가 사이트에서 웹후크 주소를 등록·변경·해제한다
+    const raw = typeof b.url === 'string' ? b.url.trim() : '';
+    if (!raw) {
+      await db('DELETE', 'wb_settings?key=eq.discord_webhook');
+      return { ok: true, discord: !!env('DISCORD_WEBHOOK_URL') };
+    }
+    const u = raw.length <= 300 ? hookUrl(raw) : null;
+    if (!u) throw new Fail('디스코드 웹후크 주소가 아닙니다. 채널의 연동 → 웹후크에서 복사한 주소를 넣어 주세요');
+    // 살아 있는 웹후크인지 디스코드에 확인한다 (채널에 글은 올라가지 않음)
+    const r = await fetch(u.origin + u.pathname, { headers: { accept: 'application/json' } });
+    if (r.status === 401 || r.status === 403 || r.status === 404) throw new Fail('디스코드에서 찾을 수 없는 웹후크 주소입니다. 다시 복사해 주세요');
+    if (!r.ok) throw new Fail('디스코드 확인에 실패했습니다 (' + r.status + '). 조금 뒤 다시 시도해 주세요', 502);
+    const info = await r.json().catch(() => ({}));
+    await setSetting('discord_webhook', u.toString());
+    return { ok: true, discord: true, name: typeof info?.name === 'string' ? info.name.slice(0, 80) : '' };
+  }
   if (action === 'discord_send') {
-    // 등록해 둔 디스코드 웹훅(월드보스 채널)으로 글을 보낸다
-    const hook = env('DISCORD_WEBHOOK_URL').trim();
-    if (!hook) throw new Fail('디스코드 웹훅 주소가 아직 등록되지 않았습니다');
-    let target: URL;
-    try { target = new URL(hook); } catch (_e) { throw new Fail('등록된 디스코드 웹훅 주소를 확인해 주세요'); }
-    if (!DISCORD_HOOK.test(target.origin + target.pathname)) throw new Fail('등록된 디스코드 웹훅 주소를 확인해 주세요');
+    // 등록해 둔 디스코드 웹후크(월드보스 채널)로 글을 보낸다
+    const target = hookUrl(hookOf(st));
+    if (!hookOf(st)) throw new Fail('디스코드 웹후크 주소가 아직 등록되지 않았습니다');
+    if (!target) throw new Fail('등록된 디스코드 웹후크 주소를 확인해 주세요');
     target.searchParams.set('wait', 'true');
     const text = typeof b.text === 'string' ? b.text.trim() : '';
     if (!text || text.length > 6000) throw new Fail('보낼 내용을 확인해 주세요');
@@ -446,7 +471,7 @@ async function handle(b: any, ip: string): Promise<any> {
     for (const content of parts) {
       // 닉네임에 @가 섞여 있어도 아무도 호출되지 않게 한다
       const r = await fetch(target.toString(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content, allowed_mentions: { parse: [] } }) });
-      if (r.status === 401 || r.status === 403 || r.status === 404) throw new Fail('디스코드 웹훅 주소가 맞지 않거나 삭제되었습니다', 502);
+      if (r.status === 401 || r.status === 403 || r.status === 404) throw new Fail('디스코드 웹후크 주소가 맞지 않거나 삭제되었습니다', 502);
       if (r.status === 429) throw new Fail('디스코드 전송이 잠시 막혔습니다. 조금 뒤 다시 시도해 주세요', 429);
       if (!r.ok) throw new Fail('디스코드 전송에 실패했습니다 (' + r.status + ')', 502);
     }

@@ -107,7 +107,7 @@ with sync_playwright() as pw:
     print('3. 관리자: 시간 확정')
     a = new_page(1440, 900)
     login(a, ADMIN)
-    eq(a.locator('.menu a').all_inner_texts(), ['참가 신청', '시간 확정', '파티 편성', '비밀번호 변경'], '관리자 메뉴')
+    eq(a.locator('.menu a').all_inner_texts(), ['참가 신청', '시간 확정', '파티 편성', '비밀번호 변경', '디스코드 설정'], '관리자 메뉴')
     a.screenshot(path=SHOTS + '/05-home-admin.png')
     a.click('text=시간 확정')
     a.wait_for_selector('.heat')
@@ -131,10 +131,36 @@ with sync_playwright() as pw:
     a.click('form[data-form="deadline"] >> text=저장')
     a.wait_for_selector('text=목 12/31 22:00')
     eq(peek()['week'][0]['deadline'], '2026-12-31T13:00:00.000Z', '마감 저장 (한국 시각 기준)')
+    # 디스코드 설정: 주소가 없으면 설정 화면으로 보내고, 화면에서 등록·테스트·해제
+    HOOK = 'https://discord.com/api/webhooks/123456789/test-TOKEN_value'
+    a.click('text=디스코드에 신청 안내')
+    a.wait_for_selector('#hook')
+    ok('등록된 웹후크 주소가 없습니다' in a.inner_text('#hook-state'), '주소가 없으면 설정 화면으로 이동')
+    a.fill('#hook', 'https://example.com/api/webhooks/1/x'); a.click('form[data-form="discord"] button')
+    a.wait_for_function("document.getElementById('hook-err').textContent !== ''")
+    ok(a.inner_text('#hook-err').startswith('디스코드 웹후크 주소가 아닙니다'), '디스코드가 아닌 주소는 거절: ' + a.inner_text('#hook-err'))
+    a.fill('#hook', 'https://discord.com/api/webhooks/999/gone-token'); a.click('form[data-form="discord"] button')
+    a.wait_for_function("document.getElementById('hook-err').textContent.startsWith('디스코드에서 찾을 수 없는')")
+    ok(True, '없는 웹후크는 거절')
+    a.fill('#hook', HOOK); a.click('form[data-form="discord"] button')
+    a.wait_for_function("document.getElementById('hook-state').textContent.includes('등록됨')")
+    eq([a.inner_text('#hook-state b'), a.input_value('#hook'), 'discord_webhook' in peek()['settings']], ['등록됨 · 주소 끝자리 alue', '', True], '웹후크 주소 저장 (화면에는 끝자리만)')
+    ok('test-TOKEN' not in a.content(), '저장한 주소는 화면에 다시 내려오지 않음')
+    a.click('text=테스트 글 보내기')
+    a.wait_for_function("document.getElementById('toast').textContent === '테스트 글을 보냈습니다'")
+    eq(peek()['discord'], ['**뿌리 월드 보스** 사이트와 연결되었습니다.\nhttp://localhost:4173/'], '테스트 글 전송')
+    a.click('text=등록 해제')
+    a.wait_for_function("document.getElementById('hook-state').textContent.includes('등록된 웹후크 주소가 없습니다')")
+    eq('discord_webhook' in peek()['settings'], False, '등록 해제')
+    a.fill('#hook', HOOK); a.click('form[data-form="discord"] button')
+    a.wait_for_function("document.getElementById('hook-state').textContent.includes('등록됨')")
+    a.goto(BASE + '/#/slots'); a.wait_for_selector('.heat')
+    m.goto(BASE + '/#/discord'); m.wait_for_timeout(400)
+    eq(m.locator('#hook').count(), 0, '길드원은 디스코드 설정에 못 들어감')
     # 디스코드에 신청 안내
     a.click('text=디스코드에 신청 안내')
     a.wait_for_function("document.getElementById('toast').textContent === '디스코드에 신청 안내를 보냈습니다'")
-    eq(peek()['discord'], ['**뿌리 월드 보스 · 1월 1주차 참가 신청**\n금 1/1(14~23시) · 일 1/3(14~23시) · 화 1/5(18~23시) 중 가능한 시간을 모두 골라 주세요.\n신청 마감: 목 12/31 22:00\n신청하기: http://localhost:4173/'], '디스코드 신청 안내 글')
+    eq(peek()['discord'][1:], ['**뿌리 월드 보스 · 1월 1주차 참가 신청**\n금 1/1(14~23시) · 일 1/3(14~23시) · 화 1/5(18~23시) 중 가능한 시간을 모두 골라 주세요.\n신청 마감: 목 12/31 22:00\n신청하기: http://localhost:4173/'], '디스코드 신청 안내 글')
     # 신청 삭제
     n0 = peek()['signups']
     a.click('[aria-label="이제시작 신청 삭제"]')
@@ -236,7 +262,7 @@ with sync_playwright() as pw:
     a.click('text=디스코드로 보내기')
     a.wait_for_function("document.getElementById('toast').textContent === '디스코드에 편성표를 보냈습니다'")
     sent = peek()['discord']
-    ok(len(sent) == 2 and sent[1].startswith('**뿌리 월드 보스 · 금 1/1 21시**\n방 여는 사람: 노래하는고래 · 20:50까지 길드 채팅 집결\n\n**1파티** 노래하는고래(바드) · ') and '**10파티** ' in sent[1] and '\n대기: ' in sent[1] and sent[1].endswith('편성표 보기: http://localhost:4173/#/parties'), '디스코드로 보낸 편성표: ' + (sent[-1][:60].replace('\n', ' / ') if sent else '없음'))
+    ok(len(sent) == 3 and sent[2].startswith('**뿌리 월드 보스 · 금 1/1 21시**\n방 여는 사람: 노래하는고래 · 20:50까지 길드 채팅 집결\n\n**1파티** 노래하는고래(바드) · ') and '**10파티** ' in sent[2] and '\n대기: ' in sent[2] and sent[2].endswith('편성표 보기: http://localhost:4173/#/parties'), '디스코드로 보낸 편성표: ' + (sent[-1][:60].replace('\n', ' / ') if sent else '없음'))
 
     print('5. 길드원: 편성표')
     m.goto(BASE + '/')
@@ -297,7 +323,7 @@ with sync_playwright() as pw:
     login(a2, ADMIN)
     eq(a2.inner_text('.err'), '비밀번호가 맞지 않습니다', '예전 관리자 비밀번호는 안 됨')
     login(a2, 'new-admin-test')
-    eq(a2.locator('.menu a').count(), 4, '새 관리자 비밀번호로 입장')
+    eq(a2.locator('.menu a').count(), 5, '새 관리자 비밀번호로 입장')
 
     print('7. 확정 취소·나가기')
     a.click('text=확정 취소')
@@ -319,9 +345,9 @@ with sync_playwright() as pw:
     over = a2.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth')
     eq(over, 0, '좁은 화면에서 가로로 넘치지 않음')
 
-    # 틀린 비밀번호 등 일부러 낸 거절 응답(401·403·400) 6건은 브라우저가 기록으로 남기므로 따로 센다
+    # 틀린 비밀번호·잘못된 웹후크 주소 등 일부러 낸 거절 응답(401·403·400) 8건은 브라우저가 기록으로 남기므로 따로 센다
     refused = [e for e in errors if e.startswith('Failed to load resource: the server responded with a status of 40')]
-    eq(len(refused), 6, '일부러 낸 거절 응답 6건')
+    eq(len(refused), 8, '일부러 낸 거절 응답 8건')
     eq([e for e in errors if e not in refused], [], '그 밖의 브라우저 오류 없음')
     b.close()
 print(f"통과 {res['pass']} / 실패 {res['fail']}")

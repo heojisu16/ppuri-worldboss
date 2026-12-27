@@ -2,8 +2,8 @@
 
 로스트아크 길드 월드 보스 참가 신청과 파티 편성 사이트.
 
-- 사이트: https://heojisu16.github.io/ppuri-worldboss/
-- 사용법: https://heojisu16.github.io/ppuri-worldboss/guide.html
+- 사이트: https://mytracker-nu.vercel.app/worldboss/ (mytracker 저장소의 worldboss 폴더에 같은 파일을 올려야 반영됨)
+- 사용법: https://mytracker-nu.vercel.app/worldboss/guide.html
 
 ## 구성
 

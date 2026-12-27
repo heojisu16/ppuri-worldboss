@@ -62,7 +62,7 @@ const server = http.createServer(async (req, res) => {
     if (!file.startsWith(ROOT) || !TYPES[path.extname(file)] || !fs.existsSync(file)) { res.writeHead(404); res.end('없음'); return; }
     let body = fs.readFileSync(file);
     // 검증할 때만 서버 주소를 이 컴퓨터로 돌린다
-    if (file.endsWith('index.html')) body = Buffer.from(body.toString().replace('<script src="logic.js">', '<script>window.WB_API = "/wb";</script><script src="logic.js">'));
+    if (file.endsWith('index.html')) body = Buffer.from(body.toString().replace('<script src="logic.js', '<script>window.WB_API = "/wb";</script><script src="logic.js'));
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)], 'cache-control': 'no-store' });
     res.end(body);
   } catch (e) { res.writeHead(500); res.end(String(e)); }

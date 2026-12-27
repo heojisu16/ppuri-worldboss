@@ -64,15 +64,15 @@ with sync_playwright() as pw:
     m.click('[data-act="su-slot"][data-v="2027-01-01/22"]')
     eq(m.locator('.hours .chipbtn').count(), 10, '금요일(공휴일)은 14~23시 10칸')
     m.click('[data-act="su-day"][data-v="2"]')
-    eq(m.locator('.hours .chipbtn').count(), 6, '화요일(평일)은 18~23시 6칸')
+    eq(m.locator('.hours .chipbtn').count(), 2, '화요일(평일)은 20·21시 2칸')
     m.click('[data-act="su-allday"]')
-    eq(m.inner_text('.between .note'), '8개 선택', '선택 개수')
+    eq(m.inner_text('.between .note'), '4개 선택', '선택 개수')
     m.click('[data-act="su-day"][data-v="0"]')
     m.screenshot(path=SHOTS + '/03-signup.png', full_page=True)
     m.click('[data-act="su-submit"]')
     m.wait_for_selector('.summary')
     s = m.inner_text('.summary')
-    ok('내본캐소서 · 소서리스' in s and '내부캐도화가 · 도화가' in s and '금 1/1 21시, 금 1/1 22시, 화 1/5 18시' in s, '신청 완료 요약: ' + s.replace('\n', ' '))
+    ok('내본캐소서 · 소서리스' in s and '내부캐도화가 · 도화가' in s and '금 1/1 21시, 금 1/1 22시, 화 1/5 20시' in s, '신청 완료 요약: ' + s.replace('\n', ' '))
     m.screenshot(path=SHOTS + '/04-signup-done.png', full_page=True)
     eq(peek()['signups'], 54, '서버에 신청 저장')
     m.click('text=처음으로')
@@ -82,7 +82,7 @@ with sync_playwright() as pw:
     # 수정: 저장된 내용이 그대로 채워지는지
     m.click('text=신청 수정')
     m.wait_for_selector('.char')
-    eq([m.locator('.char.on b').first.inner_text(), m.is_checked('[data-change="su-alt"]'), m.inner_text('.between .note')], ['내본캐소서', True, '8개 선택'], '수정 화면에 기존 신청이 채워짐')
+    eq([m.locator('.char.on b').first.inner_text(), m.is_checked('[data-change="su-alt"]'), m.inner_text('.between .note')], ['내본캐소서', True, '4개 선택'], '수정 화면에 기존 신청이 채워짐')
     # 서포터 직업으로 바꿔 신청 → 역할 선택
     m.click('.char:has-text("내부캐도화가")')
     eq(m.locator('[data-act="su-role"].on').inner_text(), '서포터', '서포터 직업은 서포터가 기본')
@@ -111,8 +111,8 @@ with sync_playwright() as pw:
     a.screenshot(path=SHOTS + '/05-home-admin.png')
     a.click('text=시간 확정')
     a.wait_for_selector('.heat')
-    eq(a.locator('.cell').count(), 26, '열린 시간 26칸 (금 10 · 일 10 · 화 6)')
-    eq(a.locator('.cell-off').count(), 4, '화요일 14~17시는 닫힘')
+    eq(a.locator('.cell').count(), 22, '열린 시간 22칸 (금 10 · 일 10 · 화 2)')
+    eq(a.locator('.cell-off').count(), 8, '화요일은 20·21시만 열림')
     eq(a.inner_text('.big-title'), '금 1/1 21시', '추천 시간이 먼저 선택됨')
     tiles = a.locator('.tiles b').all_inner_texts()
     eq(tiles, ['40명', '5명', '9 / 10', '5명'], '금 21시 현황 (내 신청 포함)')
@@ -123,7 +123,7 @@ with sync_playwright() as pw:
     a.check('[data-change="holiday"][data-v="2027-01-05"]')
     a.wait_for_function("document.querySelectorAll('.cell').length === 30")
     a.uncheck('[data-change="holiday"][data-v="2027-01-05"]')
-    a.wait_for_function("document.querySelectorAll('.cell').length === 26")
+    a.wait_for_function("document.querySelectorAll('.cell').length === 22")
     ok(True, '공휴일 지정·해제')
     # 마감 변경
     a.click('text=마감 변경')
@@ -160,7 +160,7 @@ with sync_playwright() as pw:
     # 디스코드에 신청 안내
     a.click('text=디스코드에 신청 안내')
     a.wait_for_function("document.getElementById('toast').textContent === '디스코드에 신청 안내를 보냈습니다'")
-    eq(peek()['discord'][1:], ['**뿌리 월드 보스 · 1월 1주차 참가 신청**\n금 1/1(14~23시) · 일 1/3(14~23시) · 화 1/5(18~23시) 중 가능한 시간을 모두 골라 주세요.\n신청 마감: 목 12/31 22:00\n신청하기: http://localhost:4173/'], '디스코드 신청 안내 글')
+    eq(peek()['discord'][1:], ['**뿌리 월드 보스 · 1월 1주차 참가 신청**\n금 1/1(14~23시) · 일 1/3(14~23시) · 화 1/5(20~21시) 중 가능한 시간을 모두 골라 주세요.\n신청 마감: 목 12/31 22:00\n신청하기: http://localhost:4173/'], '디스코드 신청 안내 글')
     # 신청 삭제
     n0 = peek()['signups']
     a.click('[aria-label="이제시작 신청 삭제"]')
@@ -262,7 +262,7 @@ with sync_playwright() as pw:
     a.click('text=디스코드로 보내기')
     a.wait_for_function("document.getElementById('toast').textContent === '디스코드에 편성표를 보냈습니다'")
     sent = peek()['discord']
-    ok(len(sent) == 3 and sent[2].startswith('**뿌리 월드 보스 · 금 1/1 21시**\n방 여는 사람: 노래하는고래 · 20:50까지 길드 채팅 집결\n\n**1파티** 노래하는고래(바드) · ') and '**10파티** ' in sent[2] and '\n대기: ' in sent[2] and sent[2].endswith('편성표 보기: http://localhost:4173/#/parties'), '디스코드로 보낸 편성표: ' + (sent[-1][:60].replace('\n', ' / ') if sent else '없음'))
+    ok(len(sent) == 3 and sent[2].startswith('**뿌리 월드 보스 · 금 1/1 21시**\n방 여는 사람: 노래하는고래 · 20:50까지 길드 채팅 집결\n\n**1파티** 노래하는고래(바드) · ') and '**10파티** ' in sent[2] and '\n대기 딜러: ' in sent[2] and sent[2].endswith('편성표 보기: http://localhost:4173/#/parties'), '디스코드로 보낸 편성표: ' + (sent[-1][:60].replace('\n', ' / ') if sent else '없음'))
 
     print('5. 길드원: 편성표')
     m.goto(BASE + '/')

@@ -104,7 +104,12 @@
     render();
   }
   function refresh() {
-    return api('state').then(function (d) { S.data = d; return d; });
+    return api('state').then(function (d) {
+      // 평일은 20·21시만 연다 (서버가 더 넓게 열어 줘도 화면에서는 이 범위만 쓴다)
+      d.week.days.forEach(function (x) { if (x.kind === '평일') { x.from = Math.max(x.from, 20); x.to = Math.min(x.to, 21); } });
+      S.data = d;
+      return d;
+    });
   }
   // 버튼을 눌러 서버에 반영하고 화면을 다시 그리는 공통 흐름
   function run(promise, okMsg) {
@@ -311,9 +316,9 @@
         html += '<div class="stack"><div class="between"><p class="label">가능한 시간 (여러 개 선택)</p><span class="note">' + suSlots().length + '개 선택</span></div><div class="tabs">';
         w.days.forEach(function (x, i) {
           var cnt = suSlots().filter(function (k) { return k.indexOf(x.date + '/') === 0; }).length;
-          html += '<button type="button" class="chipbtn' + (i === su.day ? ' on' : '') + '" data-act="su-day" data-v="' + i + '" aria-pressed="' + (i === su.day) + '">' + esc(x.dow + ' ' + x.md) + (cnt ? '<span class="badge">' + cnt + '</span>' : '') + '</button>';
+          html += '<button type="button" class="chipbtn' + (i === su.day ? ' on' : '') + (x.kind !== '평일' ? ' red' : '') + '" data-act="su-day" data-v="' + i + '" aria-pressed="' + (i === su.day) + '">' + esc(x.dow + ' ' + x.md) + (cnt ? '<span class="badge">' + cnt + '</span>' : '') + '</button>';
         });
-        html += '</div><div class="between"><span class="note">' + esc(day.kind) + ' · ' + day.from + '~' + day.to + '시 출발</span>' +
+        html += '</div><div class="between"><span class="note' + (day.kind !== '평일' ? ' red' : '') + '">' + esc(day.kind) + ' · ' + day.from + '~' + day.to + '시 출발</span>' +
           '<button type="button" class="link" style="min-height:28px" data-act="su-allday">이 날 전부</button></div><div class="hours">';
         for (var h = day.from; h <= day.to; h++) {
           var key = day.date + '/' + h;
@@ -374,7 +379,7 @@
     for (var h = 14; h <= 23; h++) html += '<div class="heat-h">' + h + '시</div>';
     html += '</div></div>';
     w.days.forEach(function (day) {
-      html += '<div class="heat-row"><div class="heat-day"><b>' + esc(day.dow + ' ' + day.md) + '</b>' +
+      html += '<div class="heat-row"><div class="heat-day' + (day.kind !== '평일' ? ' red' : '') + '"><b>' + esc(day.dow + ' ' + day.md) + '</b>' +
         (day.dow === '일' ? '<span class="note">주말</span>'
           : '<label><input type="checkbox" data-change="holiday" data-v="' + day.date + '"' + (day.holiday ? ' checked' : '') + '>공휴일</label>') +
         '</div><div class="heat-cells">';
@@ -387,7 +392,7 @@
       }
       html += '</div></div>';
     });
-    html += '</div></div><p class="note">평일은 18시부터, 주말·공휴일은 14시부터 23시 출발까지 열려 있습니다.</p></section>';
+    html += '</div></div><p class="note">평일은 20·21시, 주말·공휴일(빨간색)은 14~23시 출발만 열려 있습니다.</p></section>';
 
     // 선택한 시간 상세
     var lack = cur.needSup - cur.sup;
@@ -450,6 +455,13 @@
       '<span class="who"><b>' + esc(m.nick) + '</b><span>' + sub + '</span></span>' +
       '<span class="mono">' + num(m.cp) + '</span></div>';
   }
+  // 대기 명단: 서포터·딜러를 나눠 전투력순으로
+  function waitLines(v) {
+    return [['S', '대기 서포터'], ['D', '대기 딜러']].map(function (g) {
+      var list = v.wait.filter(function (m) { return m.role === g[0]; });
+      return list.length ? g[1] + ': ' + list.map(function (m) { return m.nick + '(' + num(m.cp) + ')'; }).join(' · ') : '';
+    }).filter(Boolean);
+  }
   function siteUrl() { return location.origin + location.pathname; }
   // 디스코드에 올릴 글 (굵은 글씨 표시는 디스코드 문법)
   function discordLayoutText(v) {
@@ -465,7 +477,7 @@
       if (!p.members.length) return;
       lines.push('**' + p.title + '** ' + p.members.map(function (m) { return m.nick + '(' + m.cls + (m.main ? ', 본캐 ' + m.main : '') + ')'; }).join(' · '));
     });
-    if (v.wait.length) lines.push('대기: ' + v.wait.map(function (m) { return m.nick; }).join(' · '));
+    waitLines(v).forEach(function (t) { lines.push(t); });
     lines.push('');
     lines.push('편성표 보기: ' + siteUrl() + '#/parties');
     return lines.join('\n');
@@ -494,7 +506,7 @@
       if (!p.members.length) return;
       lines.push(p.title + ' | ' + p.members.map(function (m) { return m.nick + '(' + m.cls + (m.main ? ', 본캐 ' + m.main : '') + ')'; }).join(' · '));
     });
-    if (v.wait.length) lines.push('대기 | ' + v.wait.map(function (m) { return m.nick; }).join(' · '));
+    waitLines(v).forEach(function (t) { lines.push(t); });
     return lines.join('\n');
   }
   function viewParties() {
@@ -576,8 +588,14 @@
     });
     html += '</div>';
     if (admin || v.wait.length) {
-      html += '<section class="waitbox' + (admin ? ' edit' : '') + '" data-wait="1"><h2>대기 ' + v.wait.length + '명</h2><div class="members">' +
-        (v.wait.length ? v.wait.map(function (m) { return memberHtml(m, admin, meId); }).join('') : '<p class="note">대기 인원이 없습니다.</p>') + '</div></section>';
+      html += '<section class="waitbox' + (admin ? ' edit' : '') + '" data-wait="1"><h2>대기 ' + v.wait.length + '명</h2>';
+      if (!v.wait.length) html += '<div class="members"><p class="note">대기 인원이 없습니다.</p></div>';
+      [['S', '서포터'], ['D', '딜러']].forEach(function (g) {
+        var list = v.wait.filter(function (m) { return m.role === g[0]; });
+        if (!list.length) return;
+        html += '<div class="waitrow"><p class="label">' + g[1] + ' ' + list.length + '명</p><div class="members">' + list.map(function (m) { return memberHtml(m, admin, meId); }).join('') + '</div></div>';
+      });
+      html += '</section>';
     }
     return html + '</main>';
   }

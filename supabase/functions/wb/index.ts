@@ -155,15 +155,18 @@ async function targetWeek(nowMs: number): Promise<any> {
   }
   return w;
 }
-// 월드 보스 요일(금·일·화)과 여는 시간: 평일 18~23시, 주말·공휴일 14~23시
-async function weekDays(start: string): Promise<any[]> {
+// 월드 보스 요일(금·일·화)과 여는 시간: 평일 20~21시, 주말·공휴일 14~23시 (wb_settings의 weekday_from·weekday_to로 바꿀 수 있음)
+async function weekDays(start: string, st: Record<string, string> = {}): Promise<any[]> {
+  const hour = (v: string | undefined, d: number) => (/^\d{1,2}$/.test(v || '') && +v! >= 0 && +v! <= 23 ? +v! : d);
+  const wFrom = hour(st.weekday_from, 20);
+  const wTo = Math.max(wFrom, hour(st.weekday_to, 21));
   const dates = [2, 4, 6].map((n) => addDays(start, n));
   const hol = await db('GET', `wb_holidays?day=in.(${dates.join(',')})&select=day,name`);
   return dates.map((date) => {
     const dow = new Date(date + 'T00:00:00Z').getUTCDay();
     const h = hol.find((x: any) => x.day === date);
     const kind = h ? '공휴일' : dow === 0 ? '주말' : '평일';
-    return { date, dow: DOW[dow], md: `${+date.slice(5, 7)}/${+date.slice(8, 10)}`, kind, holiday: !!h, from: kind === '평일' ? 18 : 14, to: 23 };
+    return { date, dow: DOW[dow], md: `${+date.slice(5, 7)}/${+date.slice(8, 10)}`, kind, holiday: !!h, from: kind === '평일' ? wFrom : 14, to: kind === '평일' ? wTo : 23 };
   });
 }
 function openSlots(days: any[]): string[] {
@@ -309,7 +312,7 @@ async function handle(b: any, ip: string): Promise<any> {
   const st = await getSettings();
   const guilds = guildNames(st);
   const w = await targetWeek(nowMs);
-  const days = await weekDays(w.week_start);
+  const days = await weekDays(w.week_start, st);
   const open = openSlots(days);
   const closed = isClosed(w, nowMs);
   const signupsOf = () => db('GET', `wb_signups?week_start=eq.${w.week_start}&order=created_at.asc`);

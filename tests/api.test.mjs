@@ -51,7 +51,7 @@ const A = admin.token;
 console.log('3. 주차·시간대');
 r = await call({ action: 'state', token: M });
 eq([r.week.start, r.week.label, r.week.deadline, r.week.closed], ['2026-12-30', '1월 1주차', '2026-12-31T14:59:59.000Z', false], '다음 주(12/30) 신청으로 열림');
-eq(r.week.days.map((d) => `${d.dow} ${d.md} ${d.kind} ${d.from}~${d.to}`), ['금 1/1 공휴일 14~23', '일 1/3 주말 14~23', '화 1/5 평일 18~23'], '요일별 여는 시간');
+eq(r.week.days.map((d) => `${d.dow} ${d.md} ${d.kind} ${d.from}~${d.to}`), ['금 1/1 공휴일 14~23', '일 1/3 주말 14~23', '화 1/5 평일 20~21'], '요일별 여는 시간');
 eq(r.guilds, { main: '뿌리', sub: '거목' }, '길드 이름');
 
 console.log('4. 캐릭터 불러오기');

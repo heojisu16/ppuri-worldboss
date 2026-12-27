@@ -184,3 +184,7 @@ table.t { width: 100%; min-width: 680px; border-collapse: separate; border-spaci
   h1 { font-size: 24px; }
 }
 .power .names b { font-weight: 700; color: var(--ink); }
+
+.red, .heat-day.red b, .chipbtn.red { color: #C81E1E; }
+.chipbtn.red.on { color: #FFFFFF; background: #C81E1E; border-color: #C81E1E; }
+.waitrow { display: flex; flex-direction: column; gap: 6px; }

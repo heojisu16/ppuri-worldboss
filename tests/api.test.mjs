@@ -212,6 +212,24 @@ await call({ action: 'signup', token: A, name: '감자배마', slots: ['2027-01-
 r = await call({ action: 'remove_signup', token: A, id: ids[1] });
 eq(tables.wb_signups.length, 1, '관리자가 신청 삭제');
 
+// 신청 받을 날짜 고르기
+r = await call({ action: 'set_day', token: M, date: '2027-01-01', on: false });
+eq(r.status, 403, '길드원은 날짜를 닫을 수 없음');
+await call({ action: 'set_day', token: A, date: '2027-01-01', on: false });
+await call({ action: 'set_day', token: A, date: '2027-01-03', on: false });
+r = await call({ action: 'set_day', token: A, date: '2027-01-05', on: false });
+eq(r.error, '하루는 열어 두어야 합니다', '모든 날을 닫을 수는 없음');
+r = await call({ action: 'state', token: M });
+eq([r.week.days.map((d) => d.md), 'allDays' in r.week], [['1/5'], false], '닫은 날은 길드원에게 안 보임');
+r = await call({ action: 'state', token: A });
+eq(r.week.allDays.map((d) => d.off), [true, true, false], '관리자는 닫은 날도 봄');
+r = await call({ action: 'signup', token: A, name: '노래하는고래', slots: ['2027-01-01/21', '2027-01-05/20'] });
+eq(r.signup.slots, ['2027-01-05/20'], '닫은 날 시간은 신청에서 빠짐');
+await call({ action: 'cancel', token: A, rosterKey: r.signup.rosterKey });
+await call({ action: 'set_day', token: A, date: '2027-01-01', on: true });
+await call({ action: 'set_day', token: A, date: '2027-01-03', on: true });
+r = await call({ action: 'state', token: M });
+eq(r.week.days.length, 3, '다시 열기');
 console.log('8. 비밀번호 변경');
 r = await call({ action: 'change_password', token: M, target: 'member', current: 'admin-first', next: 'newmember' });
 eq(r.status, 403, '길드원은 변경 불가');

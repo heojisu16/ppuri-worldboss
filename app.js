@@ -105,8 +105,6 @@
   }
   function refresh() {
     return api('state').then(function (d) {
-      // 평일은 20·21시만 연다 (서버가 더 넓게 열어 줘도 화면에서는 이 범위만 쓴다)
-      d.week.days.forEach(function (x) { if (x.kind === '평일') { x.from = Math.max(x.from, 20); x.to = Math.min(x.to, 21); } });
       S.data = d;
       return d;
     });
@@ -378,10 +376,11 @@
       '<div class="scroll-x" data-keep="heat"><div class="heat"><div class="heat-row"><div class="heat-day"></div><div class="heat-cells">';
     for (var h = 14; h <= 23; h++) html += '<div class="heat-h">' + h + '시</div>';
     html += '</div></div>';
-    w.days.forEach(function (day) {
+    (w.allDays || w.days).forEach(function (day) {
       html += '<div class="heat-row"><div class="heat-day' + (day.kind !== '평일' ? ' red' : '') + '"><b>' + esc(day.dow + ' ' + day.md) + '</b>' +
         (day.dow === '일' ? '<span class="note">주말</span>'
           : '<label><input type="checkbox" data-change="holiday" data-v="' + day.date + '"' + (day.holiday ? ' checked' : '') + '>공휴일</label>') +
+        '<label><input type="checkbox" data-change="day-open" data-v="' + day.date + '"' + (day.off ? '' : ' checked') + '>신청 받기</label>' +
         '</div><div class="heat-cells">';
       for (var hh = 14; hh <= 23; hh++) {
         var x = by[day.date + '/' + hh];
@@ -951,6 +950,10 @@
       var alts = suAlts();
       S.su.alt = el.checked && alts.length ? alts[0].nick : null;
       render();
+    },
+    'day-open': function (el) {
+      S.sel = null;
+      run(api('set_day', { date: el.getAttribute('data-v'), on: el.checked }).then(refresh)).then(render, function () { render(); });
     },
     holiday: function (el) {
       run(api('holiday', { date: el.getAttribute('data-v'), on: el.checked }).then(refresh)).then(render, function () { render(); });

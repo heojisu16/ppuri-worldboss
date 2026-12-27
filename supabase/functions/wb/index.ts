@@ -312,7 +312,11 @@ async function handle(b: any, ip: string): Promise<any> {
   const st = await getSettings();
   const guilds = guildNames(st);
   const w = await targetWeek(nowMs);
-  const days = await weekDays(w.week_start, st);
+  // 관리자가 이번 주에 신청을 받지 않기로 한 날은 뺀다
+  const allDays = await weekDays(w.week_start, st);
+  const offKey = 'days_off_' + w.week_start;
+  const offs = (st[offKey] || '').split(',').filter(Boolean);
+  const days = allDays.filter((d) => !offs.includes(d.date));
   const open = openSlots(days);
   const closed = isClosed(w, nowMs);
   const signupsOf = () => db('GET', `wb_signups?week_start=eq.${w.week_start}&order=created_at.asc`);
@@ -331,6 +335,7 @@ async function handle(b: any, ip: string): Promise<any> {
         deadline: w.deadline,
         closed,
         days,
+        ...(admin ? { allDays: allDays.map((d) => ({ ...d, off: offs.includes(d.date) })) } : {}),
         confirmed: w.confirmed_day ? { date: w.confirmed_day, hour: w.confirmed_hour } : null,
         published: w.published,
         opener: w.opener,
@@ -430,8 +435,18 @@ async function handle(b: any, ip: string): Promise<any> {
     await patchWeek(patch);
     return { ok: true };
   }
+  if (action === 'set_day') {
+    // 신청 받을 날짜 고르기 (금·일·화 가운데)
+    const d = allDays.find((x) => x.date === b.date);
+    if (!d) throw new Fail('이번 주 날짜가 아닙니다');
+    const next = b.on ? offs.filter((x) => x !== d.date) : [...new Set([...offs, d.date])];
+    if (!b.on && w.confirmed_day === d.date) throw new Fail('확정한 날짜는 닫을 수 없습니다. 확정을 먼저 취소해 주세요');
+    if (next.length >= allDays.length) throw new Fail('하루는 열어 두어야 합니다');
+    await setSetting(offKey, next.join(','));
+    return { ok: true };
+  }
   if (action === 'holiday') {
-    const d = days.find((x) => x.date === b.date);
+    const d = allDays.find((x) => x.date === b.date);
     if (!d || d.dow === '일') throw new Fail('평일만 공휴일로 바꿀 수 있습니다');
     if (b.on) await db('POST', 'wb_holidays', [{ day: b.date, name: '공휴일' }], 'resolution=ignore-duplicates');
     else await db('DELETE', `wb_holidays?day=eq.${b.date}`);

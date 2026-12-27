@@ -3,18 +3,20 @@
 <head>
 <meta charset="utf-8">
 <script>if(!/(\/|\.html)$/.test(location.pathname))location.replace(location.pathname+"/"+location.search+location.hash)</script>
+<script>try{if(localStorage.getItem('wb-theme')==='dark')document.documentElement.setAttribute('data-theme','dark')}catch(e){}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>뿌리 · 거목 월드 보스</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
-<link rel="stylesheet" href="style.css?v=20261228-0110">
+<link rel="stylesheet" href="style.css?v=20261228-0140">
 </head>
 <body>
+<button id="theme" type="button"></button>
 <div id="app" aria-live="polite"></div>
 <div id="toast" role="alert" hidden></div>
-<script src="logic.js?v=20261228-0110"></script>
-<script src="app.js?v=20261228-0110"></script>
+<script src="logic.js?v=20261228-0140"></script>
+<script src="app.js?v=20261228-0140"></script>
 </body>
 </html>

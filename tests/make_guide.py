@@ -93,7 +93,7 @@ with sync_playwright() as pw:
     a.click('text=이 시간으로 확정'); a.wait_for_selector('text=파티 편성으로')
     a.click('text=파티 편성으로'); a.wait_for_selector('.party')
     a.wait_for_function("document.getElementById('saved').textContent === '저장됨'")
-    a.fill('#opener', '노래하는고래'); a.fill('#gather', '20:50까지 길드 채팅 집결'); a.locator('#gather').press('Tab'); a.wait_for_timeout(400)
+    a.fill('#gather', '20:50까지 길드 채팅 집결'); a.locator('#gather').press('Tab'); a.wait_for_timeout(400)
     a.reload(); quiet(a); a.wait_for_selector('.party')
     shot(a, 'parties', ['label:has([data-change="syn"])', '[data-act="recompose"]', '[data-act="add-party"]', '[data-act="refresh-power"]', '[data-act="copy"]', '[data-act="discord-layout"]', '[data-act="publish"]', '#opener', '.party', ('.party .syn', -8, 14), '.waitbox'])
     a.locator('.m:has-text("내본캐소서")').click(); a.wait_for_selector('[data-act="conv"]')

@@ -24,12 +24,13 @@ lostark.rosters.me = [
 lostark.rosters.sup = [{ CharacterName: '노래하는고래', CharacterClassName: '바드', ItemAvgLevel: '1,760.00', _cp: '14,900', _guild: '뿌리' }];
 lostark.rosters.other = [{ CharacterName: '남의길드원', CharacterClassName: '리퍼', ItemAvgLevel: '1,750.00', _cp: '9,000', _guild: '다른길드' }];
 tables.wb_holidays.push({ day: '2027-01-01', name: '신정' });
+tables.wb_weeks.push({ week_start: '2026-12-23', deadline: '2026-12-24T14:59:59.000Z', confirmed_day: null, confirmed_hour: null, layout: null, published: false, opener: '', gather: '', updated_at: new Date().toISOString() });
 
 console.log('1. 날짜 계산');
 eq(api.cycleStart(Date.parse('2026-12-27T22:30:00+09:00')), '2026-12-23', '일요일 밤은 12/23 주');
 eq(api.cycleStart(Date.parse('2026-12-30T05:59:00+09:00')), '2026-12-23', '수요일 05:59는 아직 지난주');
 eq(api.cycleStart(Date.parse('2026-12-30T06:00:00+09:00')), '2026-12-30', '수요일 06:00부터 새 주');
-eq(api.defaultDeadline('2026-12-30'), '2026-12-31T14:59:59.000Z', '기본 마감은 목요일 23:59:59');
+eq(api.defaultDeadline('2026-12-30'), '2027-01-04T14:59:59.000Z', '기본 마감은 월요일 23:59:59 (화요일 전날)');
 eq(api.weekLabel('2026-12-30'), '1월 1주차', '주차 이름');
 
 at('2026-12-27T22:30:00');
@@ -49,6 +50,15 @@ const M = member.token;
 const A = admin.token;
 
 console.log('3. 주차·시간대');
+r = await call({ action: 'state', token: M });
+eq([r.week.days.map((d) => d.md), r.week.deadline], [['1/5'], '2027-01-04T14:59:59.000Z'], '따로 고르지 않으면 화요일만 열리고 마감은 월요일 밤');
+await call({ action: 'set_day', token: A, date: '2027-01-03', on: true });
+r = await call({ action: 'state', token: M });
+eq([r.week.days.map((d) => d.md), r.week.deadline], [['1/3', '1/5'], '2027-01-02T14:59:59.000Z'], '일요일을 열면 마감은 토요일 밤');
+await call({ action: 'set_meta', token: A, deadline: '2027-01-01T03:00:00.000Z' });
+r = await call({ action: 'state', token: M });
+eq(r.week.deadline, '2027-01-01T03:00:00.000Z', '관리자가 직접 바꾼 마감은 그대로 둠');
+await call({ action: 'set_day', token: A, date: '2027-01-01', on: true });
 r = await call({ action: 'state', token: M });
 eq([r.week.start, r.week.label, r.week.deadline, r.week.closed], ['2026-12-30', '1월 1주차', '2026-12-31T14:59:59.000Z', false], '다음 주(12/30) 신청으로 열림');
 eq(r.week.days.map((d) => `${d.dow} ${d.md} ${d.kind} ${d.from}~${d.to}`), ['금 1/1 공휴일 14~23', '일 1/3 주말 14~23', '화 1/5 평일 20~21'], '요일별 여는 시간');
@@ -220,6 +230,7 @@ await call({ action: 'set_day', token: A, date: '2027-01-03', on: false });
 r = await call({ action: 'set_day', token: A, date: '2027-01-05', on: false });
 eq(r.error, '하루는 열어 두어야 합니다', '모든 날을 닫을 수는 없음');
 r = await call({ action: 'state', token: M });
+eq(r.week.deadline, '2027-01-04T14:59:59.000Z', '화요일만 남기면 마감은 월요일 밤');
 eq([r.week.days.map((d) => d.md), 'allDays' in r.week], [['1/5'], false], '닫은 날은 길드원에게 안 보임');
 r = await call({ action: 'state', token: A });
 eq(r.week.allDays.map((d) => d.off), [true, true, false], '관리자는 닫은 날도 봄');

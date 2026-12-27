@@ -19,6 +19,7 @@ Date.now = () => fixed;
 const raw = eval('[' + fs.readFileSync(path.join(import.meta.dirname, 'sample-signups.txt'), 'utf8') + ']');
 const DATES = ['2027-01-01', '2027-01-03', '2027-01-05'];
 tables.wb_holidays.push({ day: '2027-01-01', name: '신정' });
+tables.wb_settings.push({ key: 'days_off_2026-12-30', value: '' });
 tables.wb_weeks.push({ week_start: '2026-12-30', deadline: '2026-12-31T14:59:59.000Z', confirmed_day: null, confirmed_hour: null, layout: null, published: false, opener: '', gather: '', updated_at: new Date(fixed).toISOString() });
 raw.forEach((r, i) => {
   const slots = [...r[4]].map((b, k) => (b === '1' ? `${DATES[Math.floor(k / 10)]}/${14 + (k % 10)}` : null)).filter(Boolean)

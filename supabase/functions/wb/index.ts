@@ -43,7 +43,9 @@ function cycleStart(nowMs: number): string {
   const back = (t.getUTCDay() - 3 + 7) % 7;
   return addDays(ymd(t), -back);
 }
-const defaultDeadline = (start: string) => new Date(kstAt(addDays(start, 1), 23, 59, 59)).toISOString();
+// 마감: 가장 빠른 신청일 전날 23:59:59. 따로 고르지 않은 주는 화요일만 여니 월요일 밤이 기본
+const dayBeforeEnd = (date: string) => new Date(kstAt(addDays(date, -1), 23, 59, 59)).toISOString();
+const defaultDeadline = (start: string) => dayBeforeEnd(addDays(start, 6));
 function weekLabel(start: string): string {
   const fri = addDays(start, 2);
   return `${+fri.slice(5, 7)}월 ${Math.ceil(+fri.slice(8, 10) / 7)}주차`;
@@ -137,7 +139,10 @@ async function targetWeek(nowMs: number): Promise<any> {
   const cur = cycleStart(nowMs);
   const row = (await db('GET', `wb_weeks?week_start=eq.${cur}`))[0];
   let target = cur;
-  if (row && row.confirmed_day) {
+  if (!row && (await db('GET', `wb_weeks?week_start=eq.${addDays(cur, 7)}&select=week_start`)).length) {
+    // 이미 다음 주 신청을 받고 있었다면 되돌아가지 않는다
+    target = addDays(cur, 7);
+  } else if (row && row.confirmed_day) {
     // 확정한 시간이 지나면 다음 주 신청으로 넘어감
     if (nowMs > kstAt(row.confirmed_day, row.confirmed_hour) + 3 * HOUR) target = addDays(cur, 7);
   } else {
@@ -314,9 +319,19 @@ async function handle(b: any, ip: string): Promise<any> {
   const w = await targetWeek(nowMs);
   // 관리자가 이번 주에 신청을 받지 않기로 한 날은 뺀다
   const allDays = await weekDays(w.week_start, st);
+  // 따로 고르지 않은 주는 화요일만 열고, 금·일은 관리자가 직접 열어야 열린다
   const offKey = 'days_off_' + w.week_start;
-  const offs = (st[offKey] || '').split(',').filter(Boolean);
+  const offs = offKey in st ? st[offKey].split(',').filter(Boolean) : allDays.slice(0, 2).map((d) => d.date);
   const days = allDays.filter((d) => !offs.includes(d.date));
+  // 마감은 가장 빠른 신청일 전날 23:59 (관리자가 마감을 직접 바꾼 주는 그 값을 둔다)
+  const manualKey = 'deadline_manual_' + w.week_start;
+  if (!st[manualKey] && days.length) {
+    const auto = dayBeforeEnd(days[0].date);
+    if (w.deadline !== auto && Date.parse(w.deadline) !== Date.parse(auto)) {
+      await db('PATCH', `wb_weeks?week_start=eq.${w.week_start}`, { deadline: auto });
+      w.deadline = auto;
+    }
+  }
   const open = openSlots(days);
   const closed = isClosed(w, nowMs);
   const signupsOf = () => db('GET', `wb_signups?week_start=eq.${w.week_start}&order=created_at.asc`);
@@ -431,7 +446,10 @@ async function handle(b: any, ip: string): Promise<any> {
     const patch: Record<string, unknown> = {};
     if (typeof b.opener === 'string') patch.opener = b.opener.slice(0, 20);
     if (typeof b.gather === 'string') patch.gather = b.gather.slice(0, 40);
-    if (typeof b.deadline === 'string' && !isNaN(Date.parse(b.deadline))) patch.deadline = new Date(Date.parse(b.deadline)).toISOString();
+    if (typeof b.deadline === 'string' && !isNaN(Date.parse(b.deadline))) {
+      patch.deadline = new Date(Date.parse(b.deadline)).toISOString();
+      await setSetting(manualKey, '1');
+    }
     await patchWeek(patch);
     return { ok: true };
   }
@@ -443,6 +461,10 @@ async function handle(b: any, ip: string): Promise<any> {
     if (!b.on && w.confirmed_day === d.date) throw new Fail('확정한 날짜는 닫을 수 없습니다. 확정을 먼저 취소해 주세요');
     if (next.length >= allDays.length) throw new Fail('하루는 열어 두어야 합니다');
     await setSetting(offKey, next.join(','));
+    // 날짜를 바꾸면 마감도 다시 '가장 빠른 신청일 전날'로 맞춘다
+    if (st[manualKey]) await db('DELETE', `wb_settings?key=eq.${manualKey}`);
+    const left = allDays.filter((x) => !next.includes(x.date));
+    await patchWeek({ deadline: dayBeforeEnd(left[0].date) });
     return { ok: true };
   }
   if (action === 'holiday') {

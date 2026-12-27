@@ -364,6 +364,7 @@
       '<span>마감 <strong>' + esc(fmtKst(w.deadline)) + '</strong></span>' +
       '<button class="btn small" data-act="deadline-open">마감 변경</button>' +
       '<button class="btn small" data-act="discord-notice">디스코드에 신청 안내</button></div></div>';
+    html += '<p class="note">금·일은 아래에서 "신청 받기"를 켜야 열립니다. 마감은 가장 빠른 신청일 전날 밤 11:59로 자동으로 맞춰집니다.</p>';
     if (S.deadlineOpen) {
       html += '<form class="card tools" data-form="deadline"><label class="label" for="dl">신청 마감 (한국 시각)</label>' +
         '<input id="dl" class="input small" type="datetime-local" value="' + inputKst(w.deadline) + '" required>' +

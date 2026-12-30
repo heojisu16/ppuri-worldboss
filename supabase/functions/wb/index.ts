@@ -347,7 +347,10 @@ async function handle(b: any, ip: string): Promise<any> {
     };
     if (action === 'feedback_list') {
       const rows = await db('GET', 'wb_feedback?select=id,title,body,author,status,owner_hash,by_admin,image_count,created_at&order=created_at.desc&limit=100');
-      return { items: rows.filter(visible).map((r: any) => ({ id: r.id, title: r.title, body: r.body, author: r.author, status: r.status, at: r.created_at, images: r.image_count || 0, canEdit: canEdit(r) })) };
+      const items = rows.filter(visible).map((r: any) => ({ id: r.id, title: r.title, body: r.body, author: r.author, status: r.status, at: r.created_at, images: r.image_count || 0, canEdit: canEdit(r) }));
+      if (!admin) return { items };
+      const hook = ((await db('GET', 'wb_settings?key=eq.fb_webhook&select=value'))[0]?.value || '') as string;
+      return { items, hook: !!hook, hookTail: (hookUrl(hook)?.pathname || '').slice(-4) };
     }
     if (action === 'feedback_images') return { images: (await one()).images || [] };
     if (action === 'feedback_save') {
@@ -372,11 +375,48 @@ async function handle(b: any, ip: string): Promise<any> {
       const recent = await db('GET', `wb_feedback?created_at=gt.${q(new Date(nowMs - HOUR).toISOString())}&select=id`);
       if (recent.length >= 30) throw new Fail('접수가 몰려 있습니다. 조금 뒤 다시 시도해 주세요', 429);
       const author = typeof b.author === 'string' ? b.author.trim().slice(0, 20) : '';
-      await db('POST', 'wb_feedback', [{ ...patch, author: author || (admin ? '관리자' : '길드원'), owner_hash: owner, by_admin: admin }]);
+      const name = author || (admin ? '관리자' : '길드원');
+      await db('POST', 'wb_feedback', [{ ...patch, author: name, owner_hash: owner, by_admin: admin }]);
+      // 처리 담당자의 개인 디스코드로 알림 (실패해도 접수는 그대로 둔다)
+      try {
+        const hook = hookUrl(((await db('GET', 'wb_settings?key=eq.fb_webhook&select=value'))[0]?.value || '') as string);
+        if (hook) {
+          const link = typeof b.link === 'string' && /^https:\/\/[^\s]{1,200}$/.test(b.link) ? '\n' + b.link : '';
+          const content = `**불편사항 접수** · ${name}${patch.image_count ? ` · 캡쳐 ${patch.image_count}` : ''}\n**${title}**\n${body.slice(0, 500)}${link}`;
+          await fetch(hook.toString(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: content.slice(0, 1900), allowed_mentions: { parse: [] } }) });
+        }
+      } catch (e) {
+        console.error('fb hook', e);
+      }
+      return { ok: true };
+    }
+    if (action === 'feedback_status') {
+      // 처리 상태 바꾸기 (관리자)
+      needAdmin();
+      if (!['접수', '진행중', '완료'].includes(b.status)) throw new Fail('상태를 확인해 주세요');
+      await one();
+      await db('PATCH', `wb_feedback?id=eq.${b.id}`, { status: b.status, updated_at: new Date().toISOString() });
+      return { ok: true };
+    }
+    if (action === 'feedback_hook') {
+      // 접수 알림을 받을 디스코드 웹후크 등록·해제 (관리자)
+      needAdmin();
+      const raw = typeof b.url === 'string' ? b.url.trim() : '';
+      if (!raw) {
+        await db('DELETE', 'wb_settings?key=eq.fb_webhook');
+        return { ok: true };
+      }
+      const u = raw.length <= 300 ? hookUrl(raw) : null;
+      if (!u) throw new Fail('디스코드 웹후크 주소가 아닙니다. 채널의 연동 → 웹후크에서 복사한 주소를 넣어 주세요');
+      const r = await fetch(u.origin + u.pathname, { headers: { accept: 'application/json' } });
+      if (r.status === 401 || r.status === 403 || r.status === 404) throw new Fail('디스코드에서 찾을 수 없는 웹후크 주소입니다. 다시 복사해 주세요');
+      if (!r.ok) throw new Fail('디스코드 확인에 실패했습니다 (' + r.status + '). 조금 뒤 다시 시도해 주세요', 502);
+      await setSetting('fb_webhook', u.toString());
       return { ok: true };
     }
     if (action === 'feedback_delete') {
-      if (!canEdit(await one())) throw new Fail('접수 상태인 내 요청만 지울 수 있습니다', 403);
+      if (!admin && !canEdit(await one())) throw new Fail('접수 상태인 내 요청만 지울 수 있습니다', 403);
+      if (admin) await one();
       await db('DELETE', `wb_feedback?id=eq.${b.id}`);
       return { ok: true };
     }

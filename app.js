@@ -189,7 +189,6 @@
       menu += '<a class="btn big" href="#/slots">시간 확정</a>';
       menu += '<a class="btn big" href="#/parties">파티 편성</a>';
       menu += '<a class="btn big quiet" href="#/password">비밀번호 변경</a>';
-      menu += '<a class="btn big quiet" href="#/discord">디스코드 설정</a>';
     } else {
       menu += '<a class="btn big" href="#/parties">편성표 보기</a>';
     }
@@ -508,37 +507,6 @@
     }).filter(Boolean);
   }
   function siteUrl() { return location.origin + location.pathname; }
-  // 디스코드에 올릴 글 (굵은 글씨 표시는 디스코드 문법)
-  function discordLayoutText(v) {
-    var d = S.data;
-    var w = d.week;
-    var lines = ['**' + d.guilds.main + ' 월드 보스 · ' + slotLabel(slotNow()) + '**'];
-    var info = [];
-    if (w.gather) info.push(w.gather);
-    if (info.length) lines.push(info.join(' · '));
-    lines.push('');
-    v.parties.forEach(function (p) {
-      if (!p.members.length) return;
-      lines.push('**' + p.title + '** ' + p.members.map(function (m) { return m.nick + '(' + m.cls + (m.main ? ', 본캐 ' + m.main : '') + ')'; }).join(' · '));
-    });
-    waitLines(v).forEach(function (t) { lines.push(t); });
-    lines.push('');
-    lines.push('편성표 보기: ' + siteUrl() + '#/parties');
-    return lines.join('\n');
-  }
-  function discordNoticeText() {
-    var d = S.data;
-    var w = d.week;
-    return ['**' + d.guilds.main + ' 월드 보스 · ' + w.label + ' 참가 신청**',
-      w.days.map(function (x) { return x.dow + ' ' + x.md + '(' + hoursText(dayHours(x)) + ')'; }).join(' · ') + ' 중 가능한 시간을 모두 골라 주세요.',
-      '신청 마감: ' + fmtKst(w.deadline),
-      '신청하기: ' + siteUrl()].join('\n');
-  }
-  function sendDiscord(text, ask, done) {
-    if (!S.data.discord) { toast('디스코드 웹후크 주소를 먼저 등록해 주세요'); location.hash = '#/discord'; return; }
-    if (!confirm(ask)) return;
-    run(api('discord_send', { text: text }), done).then(function () { /* 안내는 run에서 */ }, function () { /* 안내는 run에서 */ });
-  }
   function copyTextOf(v) {
     var d = S.data;
     var w = d.week;
@@ -591,7 +559,6 @@
         '<button class="btn small" data-act="refresh-power">전투력 다시 조회</button>' +
         '<button class="btn small" data-act="copy">편성표 복사</button>' +
         (trial ? '</div>' :
-        '<button class="btn small" data-act="discord-layout">디스코드로 보내기</button>' +
         '<button class="btn small' + (w.published ? ' dark' : ' pub') + '" data-act="publish">' + (w.published ? '공개 중 · 내리기' : '길드원에게 공개') + '</button>' +
         '<span class="saved" id="saved">' + esc(S.saveNote) + '</span></div>' +
         '<div class="tools"><label for="gather">메모</label><input id="gather" class="input small" style="flex:1;min-width:180px" maxlength="40" value="' + esc(w.gather || '') + '" placeholder="예: 20:50까지 길드 채팅 집결" data-change="meta"></div>') +
@@ -722,23 +689,6 @@
       '</main>';
   }
 
-  // ---------- 화면: 디스코드 설정 (관리자) ----------
-  function viewDiscord() {
-    var d = S.data;
-    return '<main class="phone">' +
-      '<div class="head"><div><p class="eyebrow"><a href="#/">← ' + esc(d.week.label) + '</a></p><h1>디스코드 설정</h1></div></div>' +
-      '<div class="card stack" id="hook-state"><b>' + (d.discord ? '등록됨 · 주소 끝자리 ' + esc(d.discordTail) : '등록된 웹후크 주소가 없습니다') + '</b>' +
-      (d.discord ? '<div class="row" style="flex-wrap:wrap"><button class="btn small" data-act="discord-notice">신청 안내 보내기</button><button class="btn small" data-act="discord-test">테스트 글 보내기</button><button class="btn small" data-act="discord-clear">등록 해제</button></div>' : '') + '</div>' +
-      '<form class="card stack" data-form="discord">' +
-      '<label class="label" for="hook">' + (d.discord ? '새 웹후크 주소로 바꾸기' : '웹후크 주소') + '</label>' +
-      '<input id="hook" class="input" type="url" inputmode="url" autocomplete="off" spellcheck="false" maxlength="300" placeholder="https://discord.com/api/webhooks/…" required>' +
-      '<p class="err" id="hook-err"></p>' +
-      '<button class="btn primary big">저장</button>' +
-      '</form>' +
-      '<p class="note">디스코드에서 글을 받을 채널의 편집(톱니) → 연동 → 웹후크 → 새 웹후크 → 웹후크 URL 복사로 주소를 받습니다.<br>이 주소를 아는 사람은 누구나 그 채널에 글을 올릴 수 있으니 다른 곳에 공유하지 마세요.</p>' +
-      '</main>';
-  }
-
   // ---------- 모달: 일정 설정 (관리자) ----------
   var SCHED_DAYS = [['fri', '금요일'], ['sun', '일요일'], ['tue', '화요일']];
   function viewSched() {
@@ -773,7 +723,7 @@
     return k;
   }
   function fbLoad() {
-    return api('feedback_list', { owner: fbOwner() }).then(function (r) { if (S.fb) { S.fb.items = r.items; S.fb.loading = false; render(); } },
+    return api('feedback_list', { owner: fbOwner() }).then(function (r) { if (S.fb) { S.fb.items = r.items; S.fb.hook = r.hook; S.fb.hookTail = r.hookTail; S.fb.loading = false; render(); } },
       function (e) { if (S.fb) { S.fb.loading = false; S.fb.items = S.fb.items || []; render(); } toast(e.message); });
   }
   function fbDate(iso) { var t = new Date(Date.parse(iso) + 9 * HOUR); return (t.getUTCMonth() + 1) + '월 ' + t.getUTCDate() + '일'; }
@@ -821,6 +771,42 @@
     }
     return html + '</div></div>';
   }
+  // ---------- 화면: 불편사항 처리 (주소를 아는 관리자만, 어디에도 연결하지 않음) ----------
+  function viewInbox() {
+    var m = S.fb || { items: [], imgs: {}, tab: 'new' };
+    var all = m.items || [];
+    var count = function (st) { return all.filter(function (x) { return x.status === st; }).length; };
+    var tabs = [['new', '접수', count('접수')], ['doing', '진행중', count('진행중')], ['done', '완료', count('완료')], ['all', '전체', all.length]];
+    var want = { new: '접수', doing: '진행중', done: '완료' }[m.tab];
+    var items = all.filter(function (x) { return !want || x.status === want; });
+    var html = '<main class="page"><div class="head"><div><a class="back" href="#/">← ' + esc(S.data.week.label) + '</a><h1>불편사항 처리</h1></div></div>' +
+      '<div class="card stack" style="gap:10px"><div class="between" style="align-items:center"><span id="fbhook-state"><b>접수 알림</b> <span class="note">' + (m.hook ? '디스코드 등록됨 · 주소 끝자리 ' + esc(m.hookTail || '') : '등록된 디스코드 주소 없음') + '</span></span>' +
+      (m.hook ? '<button class="btn small" data-act="fbhook-clear">등록 해제</button>' : '') + '</div>' +
+      '<form class="row" data-form="fbhook"><input id="fbhook" class="input small" style="flex:1" type="url" autocomplete="off" spellcheck="false" maxlength="300" placeholder="https://discord.com/api/webhooks/…" required><button class="btn small dark">저장</button></form>' +
+      '<p class="err" id="fbhook-err"></p></div>' +
+      '<div class="seg" style="align-self:flex-start">' + tabs.map(function (t) { return '<button type="button" class="' + (m.tab === t[0] ? 'on' : '') + '" data-act="fb-tab" data-v="' + t[0] + '">' + t[1] + ' ' + t[2] + '</button>'; }).join('') + '</div><div class="fblist">';
+    if (m.loading && !m.items) html += '<p class="empty">불러오는 중</p>';
+    else if (!items.length) html += '<p class="empty">해당하는 요청이 없습니다.</p>';
+    items.forEach(function (x) {
+      var open = m.open === x.id;
+      html += '<div class="fbitem card' + (open ? ' open' : '') + '" style="padding:0"><button type="button" class="fbhead" data-act="fb-toggle" data-v="' + x.id + '" aria-expanded="' + open + '">' +
+        '<span class="tag st-' + (x.status === '접수' ? 'new' : x.status === '진행중' ? 'doing' : 'done') + '">' + esc(x.status) + '</span>' +
+        '<b>' + esc(x.title) + '</b><span class="note">' + esc(x.author) + ' · ' + fbDate(x.at) + (x.images ? ' · 캡쳐 ' + x.images : '') + '</span></button>';
+      if (open) {
+        html += '<div class="fbbody"><p>' + esc(x.body) + '</p>';
+        if (x.images) {
+          var imgs = m.imgs[x.id];
+          html += imgs ? '<div class="fbimgs">' + imgs.map(function (src) { return '<img src="' + esc(src) + '" alt="첨부한 캡쳐">'; }).join('') + '</div>' : '<p class="note">캡쳐 불러오는 중</p>';
+        }
+        html += '<div class="between" style="align-items:center"><div class="seg">' + ['접수', '진행중', '완료'].map(function (st) {
+          return '<button type="button" class="' + (x.status === st ? 'on' : '') + '" data-act="fb-status" data-v="' + x.id + '/' + st + '">' + st + '</button>';
+        }).join('') + '</div><button class="btn small" data-act="fb-del" data-v="' + x.id + '">삭제</button></div></div>';
+      }
+      html += '</div>';
+    });
+    return html + '</div></main>';
+  }
+
   // 적던 글이 다시 그릴 때 사라지지 않게 화면 값을 먼저 담아 둔다
   function fbSync() {
     if (!S.fb || !S.fb.form) return;
@@ -880,20 +866,20 @@
     else if (!S.data) html = '<main class="phone"><p class="empty">불러오는 중</p></main>';
     else {
       var r = route();
-      if ((r === 'slots' || r === 'password' || r === 'discord') && !isAdmin()) r = '';
+      if ((r === 'slots' || r === 'password' || r === 'inbox') && !isAdmin()) r = '';
       if (r === 'signup') { if (!S.su) S.su = newSignup(); html = viewSignup(); }
       else if (r === 'slots') html = viewSlots();
       else if (r === 'parties') html = viewParties();
       else if (r === 'password') html = viewPassword();
-      else if (r === 'discord') html = viewDiscord();
+      else if (r === 'inbox') html = viewInbox();
       else html = viewHome();
     }
     if (S.token && S.data) {
       if (S.sched && isAdmin()) html += viewSched();
-      else if (S.fb) html += viewFb();
+      else if (S.fb && !S.fb.page) html += viewFb();
     }
     app.innerHTML = html;
-    document.body.style.overflow = S.token && S.data && (S.sched || S.fb) ? 'hidden' : '';
+    document.body.style.overflow = S.token && S.data && (S.sched || (S.fb && !S.fb.page)) ? 'hidden' : '';
     if (focus === 'fb-title' || focus === 'fb-body') { var back = document.getElementById(focus); if (back) { back.focus(); try { back.setSelectionRange(back.value.length, back.value.length); } catch (e) { /* 무시 */ } } }
     Array.prototype.forEach.call(app.querySelectorAll('[data-keep]'), function (el) {
       var k = keep[el.getAttribute('data-keep')];
@@ -913,6 +899,7 @@
     if (r !== 'parties') S.trial = null;
     S.sched = null;
     S.fb = null;
+    if (r === 'inbox') { S.fb = { page: true, tab: 'new', items: null, loading: true, open: null, imgs: {}, form: null }; if (S.token) fbLoad(); }
     render();
     flushSave().then(refresh).then(function () {
       if (route() === 'parties') ensureLayout();
@@ -1027,6 +1014,14 @@
       if (!confirm('이 요청을 삭제할까요?')) return;
       run(api('feedback_delete', { id: v, owner: fbOwner() }).then(fbLoad), '삭제했습니다').then(null, function () { /* 안내는 run에서 */ });
     },
+    'fb-status': function (v) {
+      var p = v.split('/');
+      run(api('feedback_status', { id: p[0], status: p[1] }).then(fbLoad)).then(null, function () { /* 안내는 run에서 */ });
+    },
+    'fbhook-clear': function () {
+      if (!confirm('접수 알림 주소 등록을 해제할까요?')) return;
+      run(api('feedback_hook', { url: '' }).then(fbLoad), '등록을 해제했습니다').then(null, function () { /* 안내는 run에서 */ });
+    },
     'fb-img-del': function (v) { fbSync(); S.fb.form.images.splice(+v, 1); render(); },
     trial: function () {
       var d = S.data;
@@ -1084,19 +1079,6 @@
       }, function () { render(); });
     },
     'power-close': function () { S.power = null; render(); },
-    'discord-layout': function () {
-      sendDiscord(discordLayoutText(L.view(layNow(), S.data.signups)), '디스코드 채널에 편성표를 보낼까요?', '디스코드에 편성표를 보냈습니다');
-    },
-    'discord-test': function () {
-      sendDiscord('**' + S.data.guilds.main + ' 월드 보스** 사이트와 연결되었습니다.\n' + siteUrl(), '채널에 테스트 글을 보낼까요?', '테스트 글을 보냈습니다');
-    },
-    'discord-clear': function () {
-      if (!confirm('웹후크 주소 등록을 해제할까요?')) return;
-      run(api('set_discord', { url: '' }).then(refresh), '등록을 해제했습니다').then(render, function () { /* 안내는 run에서 */ });
-    },
-    'discord-notice': function () {
-      sendDiscord(discordNoticeText(), '디스코드 채널에 신청 안내를 보낼까요?', '디스코드에 신청 안내를 보냈습니다');
-    },
     copy: function () {
       var text = copyTextOf(L.view(layNow(), S.data.signups));
       S.copyText = text;
@@ -1134,6 +1116,18 @@
   };
 
   var forms = {
+    fbhook: function (f) {
+      app.classList.add('busy');
+      api('feedback_hook', { url: f.querySelector('#fbhook').value }).then(function () {
+        app.classList.remove('busy');
+        toast('접수 알림 주소를 저장했습니다');
+        return fbLoad();
+      }, function (e) {
+        app.classList.remove('busy');
+        var el = document.getElementById('fbhook-err');
+        if (el) el.textContent = e.message;
+      });
+    },
     fb: function () {
       fbSync();
       var f = S.fb.form;
@@ -1142,7 +1136,7 @@
       f.busy = true; f.err = '';
       render();
       var me = mySignup();
-      api('feedback_save', { id: f.id || undefined, title: f.title, body: f.body, images: f.images, owner: fbOwner(), author: me ? me.nick : (store.get('wb_name') || '') }).then(function () {
+      api('feedback_save', { id: f.id || undefined, title: f.title, body: f.body, images: f.images, owner: fbOwner(), author: me ? me.nick : (store.get('wb_name') || ''), link: siteUrl() + '#/inbox' }).then(function () {
         if (!S.fb) return;
         if (f.id) delete S.fb.imgs[f.id];
         S.fb.form = null; S.fb.tab = 'open';
@@ -1181,22 +1175,6 @@
       if (isNaN(ms)) { toast('마감 시각을 확인해 주세요'); return; }
       S.deadlineOpen = false;
       run(api('set_meta', { deadline: new Date(ms).toISOString() }).then(refresh), '마감을 바꿨습니다').then(render, function () { /* 안내는 run에서 */ });
-    },
-    discord: function (f) {
-      var err = document.getElementById('hook-err');
-      err.textContent = '';
-      app.classList.add('busy');
-      api('set_discord', { url: f.querySelector('#hook').value }).then(function (r) {
-        return refresh().then(function () {
-          app.classList.remove('busy');
-          render();
-          toast('웹후크 주소를 저장했습니다' + (r.name ? ' (' + r.name + ')' : ''));
-        });
-      }).then(null, function (e) {
-        app.classList.remove('busy');
-        var el = document.getElementById('hook-err');
-        if (el) el.textContent = e.message;
-      });
     },
     password: function (f) {
       var cur = f.querySelector('#pw-cur').value;
@@ -1339,7 +1317,7 @@
     fbAddFiles(e.dataTransfer.files);
   });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && (S.sched || S.fb)) acts['modal-close'](null, { classList: { contains: function () { return false; } } });
+    if (e.key === 'Escape' && (S.sched || (S.fb && !S.fb.page))) acts['modal-close'](null, { classList: { contains: function () { return false; } } });
   });
   window.addEventListener('hashchange', enter);
   enter();

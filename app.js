@@ -153,16 +153,16 @@
   }
 
   // ---------- 화면: 입장 ----------
-  function viewGate() {
+  function viewGate(adminOnly) {
     return '<main class="phone">' +
       '<div class="head"><div><p class="eyebrow">로스트아크 길드</p><h1>뿌리 · 거목 월드 보스</h1></div></div>' +
       '<form class="card stack" data-form="login">' +
-      '<label class="label" for="pw">비밀번호</label>' +
+      '<label class="label" for="pw">' + (adminOnly ? '관리자 비밀번호' : '비밀번호') + '</label>' +
       '<input id="pw" class="input' + (S.gateErr ? ' bad' : '') + '" type="password" autocomplete="current-password" maxlength="64" required>' +
       (S.gateErr ? '<p class="err">' + esc(S.gateErr) + '</p>' : '') +
       '<button class="btn primary big">입장</button>' +
       '</form>' +
-      '<p class="note">길드 공지에 있는 비밀번호를 입력해 주세요. <a href="guide.html">사용법 보기</a></p>' +
+      (adminOnly ? '' : '<p class="note">길드 공지에 있는 비밀번호를 입력해 주세요. <a href="guide.html">사용법 보기</a></p>') +
       '</main>';
   }
 
@@ -866,8 +866,10 @@
     else if (!S.data) html = '<main class="phone"><p class="empty">불러오는 중</p></main>';
     else {
       var r = route();
-      if ((r === 'slots' || r === 'password' || r === 'inbox') && !isAdmin()) r = '';
-      if (r === 'signup') { if (!S.su) S.su = newSignup(); html = viewSignup(); }
+      if ((r === 'slots' || r === 'password') && !isAdmin()) r = '';
+      // 처리 화면 주소로 왔는데 관리자가 아니면, 홈으로 돌리지 않고 그 자리에서 관리자 비밀번호를 받는다
+      if (r === 'inbox' && !isAdmin()) html = viewGate(true);
+      else if (r === 'signup') { if (!S.su) S.su = newSignup(); html = viewSignup(); }
       else if (r === 'slots') html = viewSlots();
       else if (r === 'parties') html = viewParties();
       else if (r === 'password') html = viewPassword();
@@ -1151,7 +1153,8 @@
       api('login', { password: pw }).then(function (r) {
         app.classList.remove('busy');
         S.token = r.token;
-        S.gateErr = '';
+        S.gateErr = route() === 'inbox' && r.role !== 'admin' ? '관리자 비밀번호가 아닙니다' : '';
+        S.data = null;
         store.set('wb_token', r.token);
         enter();
       }, function (e) {

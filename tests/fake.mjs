@@ -4,7 +4,7 @@ const PK = { wb_feedback: ['id'], wb_settings: ['key'], wb_sessions: ['token_has
 const DEFAULTS = {
   wb_weeks: () => ({ confirmed_day: null, confirmed_hour: null, layout: null, published: false, opener: '', gather: '' }),
   wb_signups: () => ({ id: crypto.randomUUID(), created_at: new Date(Date.now()).toISOString() }),
-  wb_feedback: () => ({ id: crypto.randomUUID(), status: '접수', images: [], image_count: 0, created_at: new Date(Date.now()).toISOString() }),
+  wb_feedback: () => ({ id: crypto.randomUUID(), status: '접수', by_admin: false, images: [], image_count: 0, created_at: new Date(Date.now()).toISOString() }),
   wb_login_attempts: () => ({ id: Math.floor(Math.random() * 1e9), at: new Date(Date.now()).toISOString() }),
 };
 export const discord = { status: 200, sent: [] }; // 보낸 글 기록

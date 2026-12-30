@@ -337,15 +337,17 @@ async function handle(b: any, ip: string): Promise<any> {
   if (typeof action === 'string' && action.startsWith('feedback_')) {
     const owner = typeof b.owner === 'string' && b.owner.length >= 16 && b.owner.length <= 64 ? await sha256hex('wb-fb:' + b.owner) : '';
     const canEdit = (r: any) => r.status === '접수' && (admin || (!!owner && r.owner_hash === owner));
+    // 관리자가 쓴 요청은 길드원에게 보이지 않는다
+    const visible = (r: any) => admin || !r.by_admin || (!!owner && r.owner_hash === owner);
     const one = async () => {
       if (typeof b.id !== 'string' || !/^[0-9a-f-]{36}$/.test(b.id)) throw new Fail('요청을 찾을 수 없습니다', 404);
       const r = (await db('GET', `wb_feedback?id=eq.${b.id}`))[0];
-      if (!r) throw new Fail('요청을 찾을 수 없습니다', 404);
+      if (!r || !visible(r)) throw new Fail('요청을 찾을 수 없습니다', 404);
       return r;
     };
     if (action === 'feedback_list') {
-      const rows = await db('GET', 'wb_feedback?select=id,title,body,author,status,owner_hash,image_count,created_at&order=created_at.desc&limit=100');
-      return { items: rows.map((r: any) => ({ id: r.id, title: r.title, body: r.body, author: r.author, status: r.status, at: r.created_at, images: r.image_count || 0, canEdit: canEdit(r) })) };
+      const rows = await db('GET', 'wb_feedback?select=id,title,body,author,status,owner_hash,by_admin,image_count,created_at&order=created_at.desc&limit=100');
+      return { items: rows.filter(visible).map((r: any) => ({ id: r.id, title: r.title, body: r.body, author: r.author, status: r.status, at: r.created_at, images: r.image_count || 0, canEdit: canEdit(r) })) };
     }
     if (action === 'feedback_images') return { images: (await one()).images || [] };
     if (action === 'feedback_save') {
@@ -370,7 +372,7 @@ async function handle(b: any, ip: string): Promise<any> {
       const recent = await db('GET', `wb_feedback?created_at=gt.${q(new Date(nowMs - HOUR).toISOString())}&select=id`);
       if (recent.length >= 30) throw new Fail('접수가 몰려 있습니다. 조금 뒤 다시 시도해 주세요', 429);
       const author = typeof b.author === 'string' ? b.author.trim().slice(0, 20) : '';
-      await db('POST', 'wb_feedback', [{ ...patch, author: author || (admin ? '관리자' : '길드원'), owner_hash: owner }]);
+      await db('POST', 'wb_feedback', [{ ...patch, author: author || (admin ? '관리자' : '길드원'), owner_hash: owner, by_admin: admin }]);
       return { ok: true };
     }
     if (action === 'feedback_delete') {

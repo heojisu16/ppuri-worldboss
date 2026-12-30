@@ -56,7 +56,7 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === '/__test') { // 검증 전용: 시각 바꾸기·저장 내용 들여다보기
       if (u.searchParams.get('now')) fixed = Date.parse(u.searchParams.get('now') + '+09:00');
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ now: fixed, week: tables.wb_weeks, signups: tables.wb_signups.length, sessions: tables.wb_sessions.map((s) => s.role), settings: tables.wb_settings.map((s) => s.key), discord: discord.sent.map((x) => x.content) }));
+      res.end(JSON.stringify({ now: fixed, week: tables.wb_weeks, signups: tables.wb_signups.length, sessions: tables.wb_sessions.map((s) => s.role), settings: tables.wb_settings.map((s) => s.key), discord: discord.sent.map((x) => x.content), feedback: tables.wb_feedback.map((f) => ({ title: f.title, status: f.status, image_count: f.image_count, author: f.author })) }));
       return;
     }
     const file = path.join(ROOT, u.pathname === '/' ? 'index.html' : u.pathname);

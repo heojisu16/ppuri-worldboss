@@ -1,9 +1,10 @@
 // 검증용 가짜 환경: Supabase 저장소(PostgREST)와 로스트아크 API를 흉내 낸다.
-export const tables = { wb_settings: [], wb_sessions: [], wb_login_attempts: [], wb_holidays: [], wb_weeks: [], wb_signups: [], wb_rosters: [] };
-const PK = { wb_settings: ['key'], wb_sessions: ['token_hash'], wb_login_attempts: ['id'], wb_holidays: ['day'], wb_weeks: ['week_start'], wb_signups: ['id'], wb_rosters: ['roster_key'] };
+export const tables = { wb_settings: [], wb_sessions: [], wb_login_attempts: [], wb_holidays: [], wb_weeks: [], wb_signups: [], wb_rosters: [], wb_feedback: [] };
+const PK = { wb_feedback: ['id'], wb_settings: ['key'], wb_sessions: ['token_hash'], wb_login_attempts: ['id'], wb_holidays: ['day'], wb_weeks: ['week_start'], wb_signups: ['id'], wb_rosters: ['roster_key'] };
 const DEFAULTS = {
   wb_weeks: () => ({ confirmed_day: null, confirmed_hour: null, layout: null, published: false, opener: '', gather: '' }),
   wb_signups: () => ({ id: crypto.randomUUID(), created_at: new Date(Date.now()).toISOString() }),
+  wb_feedback: () => ({ id: crypto.randomUUID(), status: '접수', images: [], image_count: 0, created_at: new Date(Date.now()).toISOString() }),
   wb_login_attempts: () => ({ id: Math.floor(Math.random() * 1e9), at: new Date(Date.now()).toISOString() }),
 };
 export const discord = { status: 200, sent: [] }; // 보낸 글 기록

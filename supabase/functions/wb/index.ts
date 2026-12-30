@@ -176,9 +176,28 @@ async function weekDays(start: string, st: Record<string, string> = {}): Promise
 }
 function openSlots(days: any[]): string[] {
   const out: string[] = [];
-  days.forEach((d) => { for (let h = d.from; h <= d.to; h++) out.push(`${d.date}/${h}`); });
+  days.forEach((d) => { (d.hours as number[]).forEach((h) => out.push(`${d.date}/${h}`)); });
   return out;
 }
+// 관리자가 고른 일정: 요일(금·일·화)마다 신청 받을 시간 목록. 빈 목록이면 그날은 닫힘. 새벽은 고를 수 없다(10~23시)
+const DKEY = ['fri', 'sun', 'tue'];
+function cleanSched(v: any): Record<string, number[]> | null {
+  if (!v || typeof v !== 'object') return null;
+  const out: Record<string, number[]> = {};
+  for (const k of DKEY) {
+    const a = v[k];
+    if (!Array.isArray(a) || !a.every((h) => Number.isInteger(h) && h >= 10 && h <= 23)) return null;
+    out[k] = [...new Set(a as number[])].sort((x, y) => x - y);
+  }
+  return out;
+}
+function parseSched(raw: string | undefined): Record<string, number[]> | null {
+  if (!raw) return null;
+  try { return cleanSched(JSON.parse(raw)); } catch (_e) { return null; }
+}
+const hoursBetween = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
+// 불편사항 접수
+const FB_IMG = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 // 디스코드 웹후크 주소: 사이트에서 등록한 값이 먼저, 없으면 서버에 등록해 둔 값
 const hookOf = (st: Record<string, string>) => (st.discord_webhook || env('DISCORD_WEBHOOK_URL')).trim();
 function hookUrl(raw: string): URL | null {
@@ -314,15 +333,68 @@ async function handle(b: any, ip: string): Promise<any> {
     return { ok: true };
   }
 
+  // ----- 불편사항 접수 (길드원·관리자 모두) -----
+  if (typeof action === 'string' && action.startsWith('feedback_')) {
+    const owner = typeof b.owner === 'string' && b.owner.length >= 16 && b.owner.length <= 64 ? await sha256hex('wb-fb:' + b.owner) : '';
+    const canEdit = (r: any) => r.status === '접수' && (admin || (!!owner && r.owner_hash === owner));
+    const one = async () => {
+      if (typeof b.id !== 'string' || !/^[0-9a-f-]{36}$/.test(b.id)) throw new Fail('요청을 찾을 수 없습니다', 404);
+      const r = (await db('GET', `wb_feedback?id=eq.${b.id}`))[0];
+      if (!r) throw new Fail('요청을 찾을 수 없습니다', 404);
+      return r;
+    };
+    if (action === 'feedback_list') {
+      const rows = await db('GET', 'wb_feedback?select=id,title,body,author,status,owner_hash,image_count,created_at&order=created_at.desc&limit=100');
+      return { items: rows.map((r: any) => ({ id: r.id, title: r.title, body: r.body, author: r.author, status: r.status, at: r.created_at, images: r.image_count || 0, canEdit: canEdit(r) })) };
+    }
+    if (action === 'feedback_images') return { images: (await one()).images || [] };
+    if (action === 'feedback_save') {
+      const title = typeof b.title === 'string' ? b.title.trim() : '';
+      const body = typeof b.body === 'string' ? b.body.trim() : '';
+      if (!title || title.length > 80) throw new Fail('제목을 80자 안으로 적어 주세요');
+      if (!body || body.length > 3000) throw new Fail('내용을 3000자 안으로 적어 주세요');
+      const patch: Record<string, unknown> = { title, body, updated_at: new Date().toISOString() };
+      if (b.images !== undefined) {
+        if (!Array.isArray(b.images) || b.images.length > 5 || !b.images.every((x: unknown) => typeof x === 'string' && x.length <= 900000 && FB_IMG.test(x))) {
+          throw new Fail('캡쳐는 5장까지, 사진 파일만 붙일 수 있습니다');
+        }
+        patch.images = b.images;
+        patch.image_count = b.images.length;
+      }
+      if (b.id) {
+        if (!canEdit(await one())) throw new Fail('접수 상태인 내 요청만 고칠 수 있습니다', 403);
+        await db('PATCH', `wb_feedback?id=eq.${b.id}`, patch);
+        return { ok: true };
+      }
+      if (!owner) throw new Fail('다시 입장한 뒤 시도해 주세요');
+      const recent = await db('GET', `wb_feedback?created_at=gt.${q(new Date(nowMs - HOUR).toISOString())}&select=id`);
+      if (recent.length >= 30) throw new Fail('접수가 몰려 있습니다. 조금 뒤 다시 시도해 주세요', 429);
+      const author = typeof b.author === 'string' ? b.author.trim().slice(0, 20) : '';
+      await db('POST', 'wb_feedback', [{ ...patch, author: author || (admin ? '관리자' : '길드원'), owner_hash: owner }]);
+      return { ok: true };
+    }
+    if (action === 'feedback_delete') {
+      if (!canEdit(await one())) throw new Fail('접수 상태인 내 요청만 지울 수 있습니다', 403);
+      await db('DELETE', `wb_feedback?id=eq.${b.id}`);
+      return { ok: true };
+    }
+    throw new Fail('알 수 없는 요청입니다', 404);
+  }
+
   const st = await getSettings();
   const guilds = guildNames(st);
   const w = await targetWeek(nowMs);
-  // 관리자가 이번 주에 신청을 받지 않기로 한 날은 뺀다
-  const allDays = await weekDays(w.week_start, st);
-  // 따로 고르지 않은 주는 화요일만 열고, 금·일은 관리자가 직접 열어야 열린다
+  const baseDays = await weekDays(w.week_start, st);
+  // 관리자가 일정을 정해 뒀으면 그대로(이번 주만 정한 것이 먼저), 아니면 화요일만 열고 금·일은 닫아 둔다
   const offKey = 'days_off_' + w.week_start;
-  const offs = offKey in st ? st[offKey].split(',').filter(Boolean) : allDays.slice(0, 2).map((d) => d.date);
-  const days = allDays.filter((d) => !offs.includes(d.date));
+  const offs = offKey in st ? st[offKey].split(',').filter(Boolean) : baseDays.slice(0, 2).map((d) => d.date);
+  const schedKey = 'sched_' + w.week_start;
+  const sched = parseSched(st[schedKey]) || parseSched(st.sched_default);
+  const allDays = baseDays.map((d, i) => {
+    const hours: number[] = sched ? sched[DKEY[i]] : offs.includes(d.date) ? [] : hoursBetween(d.from, d.to);
+    return { ...d, hours, off: !hours.length, ...(hours.length ? { from: hours[0], to: hours[hours.length - 1] } : {}) };
+  });
+  const days = allDays.filter((d) => !d.off);
   // 마감은 가장 빠른 신청일 전날 23:59 (관리자가 마감을 직접 바꾼 주는 그 값을 둔다)
   const manualKey = 'deadline_manual_' + w.week_start;
   if (!st[manualKey] && days.length) {
@@ -350,7 +422,7 @@ async function handle(b: any, ip: string): Promise<any> {
         deadline: w.deadline,
         closed,
         days,
-        ...(admin ? { allDays: allDays.map((d) => ({ ...d, off: offs.includes(d.date) })) } : {}),
+        ...(admin ? { allDays, schedOnce: !!parseSched(st[schedKey]), schedDefault: parseSched(st.sched_default) || { fri: [], sun: [], tue: [20, 21] } } : {}),
         confirmed: w.confirmed_day ? { date: w.confirmed_day, hour: w.confirmed_hour } : null,
         published: w.published,
         opener: w.opener,
@@ -465,6 +537,34 @@ async function handle(b: any, ip: string): Promise<any> {
     if (st[manualKey]) await db('DELETE', `wb_settings?key=eq.${manualKey}`);
     const left = allDays.filter((x) => !next.includes(x.date));
     await patchWeek({ deadline: dayBeforeEnd(left[0].date) });
+    return { ok: true };
+  }
+  if (action === 'set_schedule') {
+    // 신청 받을 날짜·시간 정하기. scope: now(이번 주부터) · next(다음 주부터), once: 이번 주만
+    const next = cleanSched(b.days);
+    if (!next) throw new Fail('일정을 확인해 주세요');
+    if (!DKEY.some((k) => next[k].length)) throw new Fail('하루는 열어 두어야 합니다');
+    if (b.scope === 'next') {
+      // 이번 주는 지금 일정 그대로 묶어 두고, 다음 주부터 새 일정을 쓴다
+      const cur: Record<string, number[]> = {};
+      allDays.forEach((d, i) => { cur[DKEY[i]] = d.hours; });
+      await setSetting(schedKey, JSON.stringify(cur));
+      await setSetting('sched_default', JSON.stringify(next));
+      return { ok: true };
+    }
+    if (w.confirmed_day) {
+      const i = allDays.findIndex((d) => d.date === w.confirmed_day);
+      if (i < 0 || !next[DKEY[i]].includes(w.confirmed_hour)) throw new Fail('확정한 시간은 닫을 수 없습니다. 확정을 먼저 취소해 주세요');
+    }
+    if (b.once) await setSetting(schedKey, JSON.stringify(next));
+    else {
+      await setSetting('sched_default', JSON.stringify(next));
+      if (schedKey in st) await db('DELETE', `wb_settings?key=eq.${schedKey}`);
+    }
+    // 일정을 바꾸면 마감도 다시 '가장 빠른 신청일 전날'로 맞춘다
+    if (st[manualKey]) await db('DELETE', `wb_settings?key=eq.${manualKey}`);
+    const first = allDays.find((_d, i) => next[DKEY[i]].length)!;
+    await patchWeek({ deadline: dayBeforeEnd(first.date) });
     return { ok: true };
   }
   if (action === 'holiday') {

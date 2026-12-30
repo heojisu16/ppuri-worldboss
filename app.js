@@ -1276,9 +1276,14 @@
     if (!S.dragId) return;
     var box = e.target.closest('[data-party], [data-wait]');
     if (!box) return;
+    // 사람 위에 올리면 그 사람과 맞바꾸고(그 칸만 표시), 빈 곳에 올리면 그 파티·대기로 옮긴다(자리가 없으면 놓을 수 없음)
+    var m = e.target.closest('.m[data-id]');
+    if (m && m.getAttribute('data-id') === S.dragId) { clearOver(); return; }
+    var target = m || box;
+    if (!m && box.hasAttribute('data-party') && box.querySelectorAll('.m[data-id]').length >= 4) { clearOver(); return; }
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    if (!box.classList.contains('over')) { clearOver(); box.classList.add('over'); }
+    if (!target.classList.contains('over')) { clearOver(); target.classList.add('over'); }
   });
   app.addEventListener('drop', function (e) {
     if (!S.dragId) return;

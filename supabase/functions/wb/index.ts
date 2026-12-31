@@ -349,9 +349,12 @@ async function handle(b: any, ip: string): Promise<any> {
       const rows = await db('GET', 'wb_feedback?select=id,title,body,author,status,owner_hash,by_admin,image_count,created_at&order=created_at.desc&limit=100');
       const items = rows.filter(visible).map((r: any) => ({ id: r.id, title: r.title, body: r.body, author: r.author, status: r.status, at: r.created_at, images: r.image_count || 0, canEdit: canEdit(r) }));
       if (!admin) return { items };
-      const set = await db('GET', 'wb_settings?key=in.(fb_webhook,fb_mention)&select=key,value');
+      const set = await db('GET', 'wb_settings?key=in.(fb_webhook,fb_mention,fb_done_dm)&select=key,value');
       const hook = (set.find((x: any) => x.key === 'fb_webhook')?.value || '') as string;
-      return { items, hook: !!hook, hookTail: (hookUrl(hook)?.pathname || '').slice(-4), mention: set.find((x: any) => x.key === 'fb_mention')?.value || '' };
+      return {
+        items, hook: !!hook, hookTail: (hookUrl(hook)?.pathname || '').slice(-4), mention: set.find((x: any) => x.key === 'fb_mention')?.value || '',
+        doneDm: set.find((x: any) => x.key === 'fb_done_dm')?.value || '', bot: !!env('DISCORD_BOT_TOKEN'),
+      };
     }
     if (action === 'feedback_images') return { images: (await one()).images || [] };
     if (action === 'feedback_save') {
@@ -398,9 +401,31 @@ async function handle(b: any, ip: string): Promise<any> {
       // 처리 상태 바꾸기 (관리자)
       needAdmin();
       if (!['접수', '진행중', '완료'].includes(b.status)) throw new Fail('상태를 확인해 주세요');
-      await one();
+      const row = await one();
       await db('PATCH', `wb_feedback?id=eq.${b.id}`, { status: b.status, updated_at: new Date().toISOString() });
-      return { ok: true };
+      // 완료로 바꾸면 요청한 사람(등록해 둔 디스코드 사용자)에게 봇이 DM으로 알린다. 실패해도 상태 변경은 그대로 둔다
+      let dm = 'none';
+      if (b.status === '완료' && row.status !== '완료') {
+        const to = ((await db('GET', 'wb_settings?key=eq.fb_done_dm&select=value'))[0]?.value || '') as string;
+        const bot = env('DISCORD_BOT_TOKEN').trim().replace(/^bot\s+/i, '');
+        if (/^\d{17,20}$/.test(to) && bot) {
+          dm = 'failed';
+          try {
+            const headers = { authorization: 'Bot ' + bot, 'content-type': 'application/json' };
+            const ch = await fetch('https://discord.com/api/v10/users/@me/channels', { method: 'POST', headers, body: JSON.stringify({ recipient_id: to }) });
+            const chan = ch.ok ? await ch.json() : null;
+            if (chan?.id) {
+              const content = `요청하신 **${row.title}** 건 처리가 완료됐습니다.`;
+              const r = await fetch(`https://discord.com/api/v10/channels/${chan.id}/messages`, { method: 'POST', headers, body: JSON.stringify({ content: content.slice(0, 1900), allowed_mentions: { parse: [] } }) });
+              if (r.ok) dm = 'sent';
+              else console.error('fb dm', r.status);
+            } else console.error('fb dm channel', ch.status);
+          } catch (e) {
+            console.error('fb dm', e);
+          }
+        }
+      }
+      return { ok: true, dm };
     }
     if (action === 'feedback_hook') {
       // 접수 알림을 받을 디스코드 웹후크 등록·해제 (관리자)
@@ -418,16 +443,17 @@ async function handle(b: any, ip: string): Promise<any> {
       await setSetting('fb_webhook', u.toString());
       return { ok: true };
     }
-    if (action === 'feedback_mention') {
-      // 접수 알림에서 멘션할 디스코드 사용자 ID (관리자). 비우면 멘션하지 않는다
+    if (action === 'feedback_mention' || action === 'feedback_done_dm') {
+      // 접수 알림에서 멘션할 사용자, 완료했을 때 DM을 받을 사용자의 디스코드 ID (관리자). 비우면 쓰지 않는다
       needAdmin();
+      const key = action === 'feedback_mention' ? 'fb_mention' : 'fb_done_dm';
       const id = typeof b.id === 'string' ? b.id.trim() : '';
       if (!id) {
-        await db('DELETE', 'wb_settings?key=eq.fb_mention');
+        await db('DELETE', `wb_settings?key=eq.${key}`);
         return { ok: true };
       }
       if (!/^\d{17,20}$/.test(id)) throw new Fail('디스코드 사용자 ID는 숫자 17~20자리입니다. 이름(@아이디)이 아니라 "사용자 ID 복사"로 나오는 숫자를 넣어 주세요');
-      await setSetting('fb_mention', id);
+      await setSetting(key, id);
       return { ok: true };
     }
     if (action === 'feedback_delete') {

@@ -326,6 +326,27 @@ await call({ action: 'feedback_save', token: M, owner: o1, title: '멘션 확인
 eq([discord.sent[discord.sent.length - 1].content.split('\n')[0], discord.sent[discord.sent.length - 1].allowed_mentions], ['<@123456789012345678> **불편사항 접수** · 길드원', { parse: [], users: ['123456789012345678'] }], '멘션 ID가 있으면 그 사람만 호출');
 await call({ action: 'feedback_mention', token: A, id: '' });
 tables.wb_feedback.length = 0;
+// 완료하면 봇이 DM으로 알림
+await call({ action: 'feedback_save', token: M, owner: o1, title: '명칭 변경', body: '내용' });
+const did = tables.wb_feedback[0].id;
+eq((await call({ action: 'feedback_status', token: A, id: did, status: '완료' })).dm, 'none', '받을 사람·봇이 없으면 DM 없이 완료만');
+await call({ action: 'feedback_status', token: A, id: did, status: '접수' });
+eq((await call({ action: 'feedback_done_dm', token: M, id: '222222222222222222' })).status, 403, '길드원은 DM 받을 사람 설정 불가');
+await call({ action: 'feedback_done_dm', token: A, id: '222222222222222222' });
+process.env.DISCORD_BOT_TOKEN = 'test-bot-token';
+r = await call({ action: 'feedback_list', token: A, owner: 'owner-admin-000000003' });
+eq([r.doneDm, r.bot], ['222222222222222222', true], 'DM 받을 사람 저장, 봇 등록 여부 표시');
+eq((await call({ action: 'feedback_status', token: A, id: did, status: '진행중' })).dm, 'none', '진행중으로 바꿀 때는 DM 없음');
+eq((await call({ action: 'feedback_status', token: A, id: did, status: '완료' })).dm, 'sent', '완료로 바꾸면 DM 전송');
+eq(discord.dms, [{ to: '222222222222222222', content: '요청하신 **명칭 변경** 건 처리가 완료됐습니다.', allowed_mentions: { parse: [] } }], 'DM 내용');
+eq((await call({ action: 'feedback_status', token: A, id: did, status: '완료' })).dm, 'none', '이미 완료인 건은 다시 보내지 않음');
+await call({ action: 'feedback_status', token: A, id: did, status: '접수' });
+await call({ action: 'feedback_done_dm', token: A, id: '999999999999999999' });
+r = await call({ action: 'feedback_status', token: A, id: did, status: '완료' });
+eq([r.dm, tables.wb_feedback[0].status], ['failed', '완료'], 'DM이 막혀 있어도 완료 처리는 됨');
+await call({ action: 'feedback_done_dm', token: A, id: '' });
+delete process.env.DISCORD_BOT_TOKEN;
+tables.wb_feedback.length = 0;
 await call({ action: 'feedback_hook', token: A, url: '' });
 eq(tables.wb_settings.some((x) => x.key === 'fb_webhook'), false, '알림 주소 해제');
 r = await call({ action: 'feedback_list', token: 'x'.repeat(30) });

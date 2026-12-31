@@ -7,7 +7,7 @@ const DEFAULTS = {
   wb_feedback: () => ({ id: crypto.randomUUID(), status: '접수', by_admin: false, images: [], image_count: 0, created_at: new Date(Date.now()).toISOString() }),
   wb_login_attempts: () => ({ id: Math.floor(Math.random() * 1e9), at: new Date(Date.now()).toISOString() }),
 };
-export const discord = { status: 200, sent: [] }; // 보낸 글 기록
+export const discord = { status: 200, sent: [], dms: [] }; // 보낸 글 기록
 export const lostark = { status: 200, calls: 0, rosters: {} }; // rosters: 이름 → [{CharacterName, CharacterClassName, ItemAvgLevel, _cp, _guild}]
 
 function match(row, filters) {
@@ -107,6 +107,17 @@ export function install() {
     init.headers = init.headers || {};
     if (s.startsWith('http://db.test/rest/v1/')) return rest(init.method || 'GET', s, init);
     if (s.startsWith('https://developer-lostark.game.onstove.com')) return game(s, init);
+    if (s === 'https://discord.com/api/v10/users/@me/channels') {
+      // 봇이 DM 방을 여는 요청: 토큰이 맞고 받는 사람이 DM을 막지 않았을 때만 열린다
+      if ((init.headers || {}).authorization !== 'Bot test-bot-token') return new Response('{}', { status: 401 });
+      const to = JSON.parse(init.body).recipient_id;
+      if (to === '999999999999999999') return new Response('{"code":50007}', { status: 403 });
+      return new Response(JSON.stringify({ id: 'dm-' + to }), { status: 200 });
+    }
+    if (s.startsWith('https://discord.com/api/v10/channels/dm-')) {
+      discord.dms.push({ to: s.split('/dm-')[1].split('/')[0], ...JSON.parse(init.body) });
+      return new Response('{}', { status: 200 });
+    }
     if (s.startsWith('https://discord.com/api/webhooks/')) {
       // 알고 있는 웹후크 하나만 살아 있는 것으로 친다
       const known = s.split('?')[0] === 'https://discord.com/api/webhooks/123456789/test-TOKEN_value';

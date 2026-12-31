@@ -723,7 +723,7 @@
     return k;
   }
   function fbLoad() {
-    return api('feedback_list', { owner: fbOwner() }).then(function (r) { if (S.fb) { S.fb.items = r.items; S.fb.hook = r.hook; S.fb.hookTail = r.hookTail; S.fb.mention = r.mention; S.fb.loading = false; render(); } },
+    return api('feedback_list', { owner: fbOwner() }).then(function (r) { if (S.fb) { S.fb.items = r.items; S.fb.hook = r.hook; S.fb.hookTail = r.hookTail; S.fb.mention = r.mention; S.fb.doneDm = r.doneDm; S.fb.bot = r.bot; S.fb.loading = false; render(); } },
       function (e) { if (S.fb) { S.fb.loading = false; S.fb.items = S.fb.items || []; render(); } toast(e.message); });
   }
   function fbDate(iso) { var t = new Date(Date.parse(iso) + 9 * HOUR); return (t.getUTCMonth() + 1) + '월 ' + t.getUTCDate() + '일'; }
@@ -785,7 +785,9 @@
       '<form class="row" data-form="fbhook"><input id="fbhook" class="input small" style="flex:1" type="url" autocomplete="off" spellcheck="false" maxlength="300" placeholder="https://discord.com/api/webhooks/…" required><button class="btn small dark">저장</button></form>' +
       '<p class="err" id="fbhook-err"></p>' +
       '<form class="row" data-form="fbmention" style="align-items:center"><label class="note" for="fbmention" style="flex:none">멘션할 디스코드 사용자 ID</label><input id="fbmention" class="input small" style="flex:1" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="숫자 17~20자리 (비우면 멘션 없음)" value="' + esc(m.mention || '') + '"><button class="btn small">저장</button></form>' +
-      '<p class="err" id="fbmention-err"></p></div>' +
+      '<p class="err" id="fbmention-err"></p>' +
+      '<form class="row" data-form="fbdonedm" style="align-items:center"><label class="note" for="fbdonedm" style="flex:none">완료하면 DM 받을 사용자 ID</label><input id="fbdonedm" class="input small" style="flex:1" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="숫자 17~20자리 (비우면 DM 없음)" value="' + esc(m.doneDm || '') + '"><button class="btn small">저장</button></form>' +
+      '<p class="err" id="fbdonedm-err">' + (m.doneDm && m.bot === false ? '봇 토큰(DISCORD_BOT_TOKEN)이 아직 등록되지 않아 DM이 가지 않습니다.' : '') + '</p></div>' +
       '<div class="seg" style="align-self:flex-start">' + tabs.map(function (t) { return '<button type="button" class="' + (m.tab === t[0] ? 'on' : '') + '" data-act="fb-tab" data-v="' + t[0] + '">' + t[1] + ' ' + t[2] + '</button>'; }).join('') + '</div><div class="fblist">';
     if (m.loading && !m.items) html += '<p class="empty">불러오는 중</p>';
     else if (!items.length) html += '<p class="empty">해당하는 요청이 없습니다.</p>';
@@ -1020,7 +1022,11 @@
     },
     'fb-status': function (v) {
       var p = v.split('/');
-      run(api('feedback_status', { id: p[0], status: p[1] }).then(fbLoad)).then(null, function () { /* 안내는 run에서 */ });
+      run(api('feedback_status', { id: p[0], status: p[1] }).then(function (r) {
+        if (r.dm === 'sent') toast('완료 처리하고 DM을 보냈습니다');
+        else if (r.dm === 'failed') toast('완료 처리했지만 DM은 보내지 못했습니다');
+        return fbLoad();
+      })).then(null, function () { /* 안내는 run에서 */ });
     },
     'fbhook-clear': function () {
       if (!confirm('접수 알림 주소 등록을 해제할까요?')) return;
@@ -1120,6 +1126,18 @@
   };
 
   var forms = {
+    fbdonedm: function (f) {
+      app.classList.add('busy');
+      api('feedback_done_dm', { id: f.querySelector('#fbdonedm').value.trim() }).then(function () {
+        app.classList.remove('busy');
+        toast('DM 받을 사람을 저장했습니다');
+        return fbLoad();
+      }, function (e) {
+        app.classList.remove('busy');
+        var el = document.getElementById('fbdonedm-err');
+        if (el) el.textContent = e.message;
+      });
+    },
     fbmention: function (f) {
       app.classList.add('busy');
       api('feedback_mention', { id: f.querySelector('#fbmention').value.trim() }).then(function () {

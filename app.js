@@ -476,7 +476,7 @@
     else {
       html += '<div class="table-box" data-keep="table"><table class="t"><thead><tr><th>닉네임</th><th>길드</th><th>직업</th><th>역할</th><th class="num">전투력</th><th>서포터 대체</th><th>' + esc(slotLabel(cur.slot)) + '</th><th></th></tr></thead><tbody>';
       rows.forEach(function (p) {
-        var st = chosen[p.id] ? '편성' : waiting[p.id] ? '<span class="waiting">대기</span>' : '<span class="note">불가</span>';
+        var st = chosen[p.id] ? '참석' : waiting[p.id] ? '<span class="waiting">대기</span>' : '<span class="note">미참석</span>';
         html += '<tr><th>' + esc(p.nick) + '</th><td>' + esc(p.guild) + '</td><td>' + esc(p.cls) + '</td><td>' + (p.role === 'S' ? '<span class="tag sup">서폿</span>' : '<span class="tag">딜러</span>') + '</td>' +
           '<td class="num">' + num(p.cp) + '</td><td>' + (p.alt ? esc(p.alt.nick) + ' · ' + esc(p.alt.cls) : '') + '</td><td>' + st + '</td>' +
           '<td><button class="x" data-act="remove" data-v="' + esc(p.id) + '" aria-label="' + esc(p.nick) + ' 신청 삭제">×</button></td></tr>';
@@ -723,7 +723,7 @@
     return k;
   }
   function fbLoad() {
-    return api('feedback_list', { owner: fbOwner() }).then(function (r) { if (S.fb) { S.fb.items = r.items; S.fb.hook = r.hook; S.fb.hookTail = r.hookTail; S.fb.loading = false; render(); } },
+    return api('feedback_list', { owner: fbOwner() }).then(function (r) { if (S.fb) { S.fb.items = r.items; S.fb.hook = r.hook; S.fb.hookTail = r.hookTail; S.fb.mention = r.mention; S.fb.loading = false; render(); } },
       function (e) { if (S.fb) { S.fb.loading = false; S.fb.items = S.fb.items || []; render(); } toast(e.message); });
   }
   function fbDate(iso) { var t = new Date(Date.parse(iso) + 9 * HOUR); return (t.getUTCMonth() + 1) + '월 ' + t.getUTCDate() + '일'; }
@@ -783,7 +783,9 @@
       '<div class="card stack" style="gap:10px"><div class="between" style="align-items:center"><span id="fbhook-state"><b>접수 알림</b> <span class="note">' + (m.hook ? '디스코드 등록됨 · 주소 끝자리 ' + esc(m.hookTail || '') : '등록된 디스코드 주소 없음') + '</span></span>' +
       (m.hook ? '<button class="btn small" data-act="fbhook-clear">등록 해제</button>' : '') + '</div>' +
       '<form class="row" data-form="fbhook"><input id="fbhook" class="input small" style="flex:1" type="url" autocomplete="off" spellcheck="false" maxlength="300" placeholder="https://discord.com/api/webhooks/…" required><button class="btn small dark">저장</button></form>' +
-      '<p class="err" id="fbhook-err"></p></div>' +
+      '<p class="err" id="fbhook-err"></p>' +
+      '<form class="row" data-form="fbmention" style="align-items:center"><label class="note" for="fbmention" style="flex:none">멘션할 디스코드 사용자 ID</label><input id="fbmention" class="input small" style="flex:1" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="숫자 17~20자리 (비우면 멘션 없음)" value="' + esc(m.mention || '') + '"><button class="btn small">저장</button></form>' +
+      '<p class="err" id="fbmention-err"></p></div>' +
       '<div class="seg" style="align-self:flex-start">' + tabs.map(function (t) { return '<button type="button" class="' + (m.tab === t[0] ? 'on' : '') + '" data-act="fb-tab" data-v="' + t[0] + '">' + t[1] + ' ' + t[2] + '</button>'; }).join('') + '</div><div class="fblist">';
     if (m.loading && !m.items) html += '<p class="empty">불러오는 중</p>';
     else if (!items.length) html += '<p class="empty">해당하는 요청이 없습니다.</p>';
@@ -1118,6 +1120,18 @@
   };
 
   var forms = {
+    fbmention: function (f) {
+      app.classList.add('busy');
+      api('feedback_mention', { id: f.querySelector('#fbmention').value.trim() }).then(function () {
+        app.classList.remove('busy');
+        toast('멘션 설정을 저장했습니다');
+        return fbLoad();
+      }, function (e) {
+        app.classList.remove('busy');
+        var el = document.getElementById('fbmention-err');
+        if (el) el.textContent = e.message;
+      });
+    },
     fbhook: function (f) {
       app.classList.add('busy');
       api('feedback_hook', { url: f.querySelector('#fbhook').value }).then(function () {

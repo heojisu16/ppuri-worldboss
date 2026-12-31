@@ -349,8 +349,9 @@ async function handle(b: any, ip: string): Promise<any> {
       const rows = await db('GET', 'wb_feedback?select=id,title,body,author,status,owner_hash,by_admin,image_count,created_at&order=created_at.desc&limit=100');
       const items = rows.filter(visible).map((r: any) => ({ id: r.id, title: r.title, body: r.body, author: r.author, status: r.status, at: r.created_at, images: r.image_count || 0, canEdit: canEdit(r) }));
       if (!admin) return { items };
-      const hook = ((await db('GET', 'wb_settings?key=eq.fb_webhook&select=value'))[0]?.value || '') as string;
-      return { items, hook: !!hook, hookTail: (hookUrl(hook)?.pathname || '').slice(-4) };
+      const set = await db('GET', 'wb_settings?key=in.(fb_webhook,fb_mention)&select=key,value');
+      const hook = (set.find((x: any) => x.key === 'fb_webhook')?.value || '') as string;
+      return { items, hook: !!hook, hookTail: (hookUrl(hook)?.pathname || '').slice(-4), mention: set.find((x: any) => x.key === 'fb_mention')?.value || '' };
     }
     if (action === 'feedback_images') return { images: (await one()).images || [] };
     if (action === 'feedback_save') {
@@ -379,11 +380,14 @@ async function handle(b: any, ip: string): Promise<any> {
       await db('POST', 'wb_feedback', [{ ...patch, author: name, owner_hash: owner, by_admin: admin }]);
       // 처리 담당자의 개인 디스코드로 알림 (실패해도 접수는 그대로 둔다)
       try {
-        const hook = hookUrl(((await db('GET', 'wb_settings?key=eq.fb_webhook&select=value'))[0]?.value || '') as string);
+        const set = await db('GET', 'wb_settings?key=in.(fb_webhook,fb_mention)&select=key,value');
+        const hook = hookUrl((set.find((x: any) => x.key === 'fb_webhook')?.value || '') as string);
+        const who = (set.find((x: any) => x.key === 'fb_mention')?.value || '') as string;
+        const ping = /^\d{17,20}$/.test(who) ? who : '';
         if (hook) {
           const link = typeof b.link === 'string' && /^https:\/\/[^\s]{1,200}$/.test(b.link) ? '\n' + b.link : '';
-          const content = `**불편사항 접수** · ${name}${patch.image_count ? ` · 캡쳐 ${patch.image_count}` : ''}\n**${title}**\n${body.slice(0, 500)}${link}`;
-          await fetch(hook.toString(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: content.slice(0, 1900), allowed_mentions: { parse: [] } }) });
+          const content = `${ping ? `<@${ping}> ` : ''}**불편사항 접수** · ${name}${patch.image_count ? ` · 캡쳐 ${patch.image_count}` : ''}\n**${title}**\n${body.slice(0, 500)}${link}`;
+          await fetch(hook.toString(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: content.slice(0, 1900), allowed_mentions: { parse: [], users: ping ? [ping] : [] } }) });
         }
       } catch (e) {
         console.error('fb hook', e);
@@ -412,6 +416,18 @@ async function handle(b: any, ip: string): Promise<any> {
       if (r.status === 401 || r.status === 403 || r.status === 404) throw new Fail('디스코드에서 찾을 수 없는 웹후크 주소입니다. 다시 복사해 주세요');
       if (!r.ok) throw new Fail('디스코드 확인에 실패했습니다 (' + r.status + '). 조금 뒤 다시 시도해 주세요', 502);
       await setSetting('fb_webhook', u.toString());
+      return { ok: true };
+    }
+    if (action === 'feedback_mention') {
+      // 접수 알림에서 멘션할 디스코드 사용자 ID (관리자). 비우면 멘션하지 않는다
+      needAdmin();
+      const id = typeof b.id === 'string' ? b.id.trim() : '';
+      if (!id) {
+        await db('DELETE', 'wb_settings?key=eq.fb_mention');
+        return { ok: true };
+      }
+      if (!/^\d{17,20}$/.test(id)) throw new Fail('디스코드 사용자 ID는 숫자 17~20자리입니다. 이름(@아이디)이 아니라 "사용자 ID 복사"로 나오는 숫자를 넣어 주세요');
+      await setSetting('fb_mention', id);
       return { ok: true };
     }
     if (action === 'feedback_delete') {

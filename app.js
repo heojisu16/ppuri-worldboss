@@ -470,7 +470,7 @@
     var avg = !cur.n ? '' : '<div class="avg"><span>편성 예상 ' + cur.n + '명 평균</span><b class="mono">' + mean(cur.chosen) + '</b>' +
       '<span>딜 <b class="mono">' + mean(cur.chosen.filter(function (p) { return p.role !== 'S'; })) + '</b></span>' +
       '<span>폿 <b class="mono">' + mean(cur.chosen.filter(function (p) { return p.role === 'S'; })) + '</b></span></div>';
-    html += '<section class="main card"><div class="between"><div class="row" style="align-items:center;flex-wrap:wrap;gap:8px 16px"><h2>신청자 ' + d.signups.length + '명</h2>' + avg + '</div><div class="row"><a class="btn small" href="#/signup">대신 신청</a>' +
+    html += '<section class="main card"><div class="between"><div class="row" style="align-items:center;flex-wrap:wrap;gap:8px 16px"><h2>신청자 ' + d.signups.length + '명</h2>' + avg + '</div><div class="row"><button class="btn small" data-act="refresh-power-all"' + (d.signups.length ? '' : ' disabled') + '>전투력 다시 조회</button><a class="btn small" href="#/signup">대신 신청</a>' +
       '<button class="btn small" data-act="reset-week"' + (d.signups.length || fixed ? '' : ' disabled') + '>이번 주 전체 초기화</button></div></div>';
     if (!rows.length) html += '<p class="empty">아직 신청이 없습니다.</p>';
     else {
@@ -1086,6 +1086,19 @@
       run(flushSave().then(function () { return api('refresh_power', { ids: ids }); }).then(function (r) { S.power = r; return refresh(); })).then(function () {
         render();
         toast(S.power.limited ? '조회 한도에 걸려 일부만 반영했습니다' : '전투력 ' + S.power.checked + '명을 다시 조회했습니다');
+      }, function () { render(); });
+    },
+    'refresh-power-all': function (v, el) {
+      // 시간 확정 화면: 이번 주 신청자 전원의 전투력을 지금 기준으로 다시 불러온다
+      el.textContent = '조회 중…';
+      el.disabled = true;
+      var res;
+      run(api('refresh_power', {}).then(function (r) { res = r; return refresh(); })).then(function () {
+        render();
+        var msg = '전투력 ' + res.checked + '명을 다시 조회했습니다 · 바뀐 캐릭터 ' + res.changed.length + '개';
+        if (res.limited) msg = '조회 한도에 걸려 ' + res.total + '명 중 ' + res.checked + '명만 반영했습니다. 1분 뒤 다시 눌러 주세요';
+        else if (res.failed.length) msg += ' · 조회 실패 ' + res.failed.length + '명';
+        toast(msg);
       }, function () { render(); });
     },
     'power-close': function () { S.power = null; render(); },

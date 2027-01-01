@@ -384,6 +384,12 @@ with sync_playwright() as pw:
     a.wait_for_function("document.getElementById('toast').textContent === '관리자 비밀번호를 바꿨습니다'")
     a.goto(BASE + '/#/slots'); a.wait_for_selector('.heat')
     ok(True, '바꾼 관리자는 그대로 이용')
+    # 시간 확정 화면에서도 신청자 전원 전투력 다시 조회
+    a.click('[data-act="refresh-power-all"]')
+    a.wait_for_function("document.getElementById('toast').textContent.indexOf('다시 조회했습니다') > 0", timeout=60000)
+    t = a.inner_text('#toast')
+    ok(t.startswith('전투력 ') and '바뀐 캐릭터' in t, '시간 확정 화면 전투력 다시 조회: ' + t)
+    eq(a.inner_text('[data-act="refresh-power-all"]'), '전투력 다시 조회', '조회 뒤 버튼 원래대로')
     a2 = new_page(1440, 900)
     login(a2, ADMIN)
     eq(a2.inner_text('.err'), '비밀번호가 맞지 않습니다', '예전 관리자 비밀번호는 안 됨')

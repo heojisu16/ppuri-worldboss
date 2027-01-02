@@ -753,7 +753,7 @@
         return '<button type="button" class="chipbtn" data-act="builds-add-miss" data-v="' + i + '">' + esc(x.cls) + ' · ' + esc(x.name) + ' ' + x.n + '명 <b>추가</b></button>';
       }).join('') + '</div></div>';
     }
-    html += '<datalist id="btypes"><option value="사멸"><option value="타대"></datalist><div class="broots" data-keep="broots">';
+    html += '<div class="broots" data-keep="broots">';
     bRoots(m.rows).forEach(function (root) {
       var open = !!m.open[root];
       var idx = [];
@@ -764,7 +764,10 @@
         idx.forEach(function (i) {
           var r = m.rows[i];
           var inp = function (f, max, extra) { return '<input class="input small" data-b="' + i + '/' + f + '" maxlength="' + max + '" value="' + esc(r[f]) + '" aria-label="' + ({ cls: '직업', name: '직각', type: '구분', short: '줄임말' })[f] + '"' + (extra || '') + '>'; };
-          html += '<div class="brow">' + inp('cls', 12) + inp('name', 20) + inp('type', 4, ' list="btypes"') + inp('short', 8) +
+          html += '<div class="brow">' + inp('cls', 12) + inp('name', 20) +
+            '<select class="input small" data-b="' + i + '/type" aria-label="구분">' + ['', '타대', '사멸'].concat(r.type && r.type !== '타대' && r.type !== '사멸' ? [r.type] : []).map(function (t) {
+              return '<option value="' + esc(t) + '"' + (t === r.type ? ' selected' : '') + '>' + esc(t || '선택') + '</option>';
+            }).join('') + '</select>' + inp('short', 8) +
             '<button type="button" class="x" data-act="builds-del" data-v="' + i + '" aria-label="삭제">×</button></div>';
         });
         html += '<button type="button" class="btn small" data-act="builds-add" data-v="' + esc(root) + '">추가</button></div>';

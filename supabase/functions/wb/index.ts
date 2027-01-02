@@ -220,6 +220,7 @@ const pub = (s: any, withSlots: boolean, open: string[]) => ({
   ilvl: +s.item_level,
   guild: s.guild,
   alt: s.alt_name ? { nick: s.alt_name, cls: s.alt_class, cp: +s.alt_power } : null,
+  ark: s.ark_title || (s.ark_nodes || []).length ? { title: s.ark_title || '', nodes: s.ark_nodes || [] } : null,
   ...(withSlots ? { slots: (s.slots || []).filter((x: string) => open.includes(x)) } : {}),
 });
 
@@ -238,6 +239,76 @@ const num = (v: unknown) => {
   const n = parseFloat(String(v ?? '').replace(/,/g, ''));
   return isFinite(n) ? n : 0;
 };
+// 직업 각인: 아크 패시브의 대표 이름(Title)과 깨달음에서 찍은 노드 이름들
+function arkOf(a: any): { title: string; nodes: string[] } {
+  const title = typeof a?.Title === 'string' ? a.Title.trim().slice(0, 30) : '';
+  const nodes: string[] = [];
+  for (const e of Array.isArray(a?.Effects) ? a.Effects : []) {
+    if (e?.Name !== '깨달음' || typeof e.Description !== 'string') continue;
+    const m = e.Description.replace(/<[^>]*>/g, '').match(/티어\s+(.+?)\s+Lv\.?\s*\d+/);
+    if (m && nodes.length < 12) nodes.push(m[1].trim().slice(0, 30));
+  }
+  return { title, nodes };
+}
+// 전투력(프로필)과 직업 각인을 한 번에 조회. 묶음 조회가 안 되면 프로필만 가져온다
+async function armory(name: string): Promise<{ prof: any; ark: { title: string; nodes: string[] } }> {
+  try {
+    const r = await la('/armories/characters/' + q(name) + '?filters=profiles%2Barkpassive');
+    if (r === null) return { prof: null, ark: arkOf(null) };
+    if (r && (r.ArmoryProfile || r.ArkPassive)) return { prof: r.ArmoryProfile || null, ark: arkOf(r.ArkPassive) };
+  } catch (e) {
+    if (!(e instanceof Fail) || e.status === 429 || e.status === 503) throw e;
+  }
+  return { prof: await la('/armories/characters/' + q(name) + '/profiles'), ark: arkOf(null) };
+}
+// 직업별 직각 설정: 분류(root) · 직업(cls) · 직각(name) · 구분(type: 사멸·타대 등) · 줄임말(short)
+// 관리자가 사이트에서 고치면 wb_settings의 builds에 저장되고, 없으면 아래 기본값을 쓴다
+const B = (root: string, cls: string, name: string, type: string, short: string) => ({ root, cls, name, type, short });
+const DEFAULT_BUILDS = [
+  B('전사', '버서커', '광기', '타대', '광기'), B('전사', '버서커', '광전사의 비기', '타대', '비기'),
+  B('전사', '디스트로이어', '분노의 망치', '', '분망'), B('전사', '디스트로이어', '중력 수련', '타대', '중수'),
+  B('전사', '워로드', '전투 태세', '타대', '전태'), B('전사', '워로드', '고독한 기사', '', '고기'),
+  B('전사', '홀리나이트', '축복의 오라', '', '축오'), B('전사', '홀리나이트', '심판자', '타대', '심판'),
+  B('전사', '슬레이어', '처단자', '사멸', '처단'), B('전사', '슬레이어', '포식자', '사멸', '포식'),
+  B('전사', '발키리', '빛의 기사', '', '빛기'), B('전사', '발키리', '해방자', '', '해방'),
+  B('무도가', '배틀마스터', '오의 강화', '타대', '오의'), B('무도가', '배틀마스터', '초심', '사멸', '초심'),
+  B('무도가', '인파이터', '극의: 체술', '사멸', '체술'), B('무도가', '인파이터', '충격 단련', '사멸', '충단'),
+  B('무도가', '기공사', '세맥타통', '타대', '세맥'), B('무도가', '기공사', '역천지체', '타대', '역천'),
+  B('무도가', '창술사', '절정', '사멸', '절정'), B('무도가', '창술사', '절제', '사멸', '절제'),
+  B('무도가', '스트라이커', '일격필살', '사멸', '일격'), B('무도가', '스트라이커', '오의난무', '사멸', '난무'),
+  B('무도가', '브레이커', '수라의 길', '사멸', '수라'), B('무도가', '브레이커', '권왕파천무', '타대', '권왕'),
+  B('헌터', '데빌헌터', '강화 무기', '사멸', '강무'), B('헌터', '데빌헌터', '핸드거너', '사멸', '핸건'),
+  B('헌터', '블래스터', '화력 강화', '타대', '화강'), B('헌터', '블래스터', '포격 강화', '타대', '포강'),
+  B('헌터', '호크아이', '두 번째 동료', '타대', '두동'), B('헌터', '호크아이', '죽음의 습격', '타대', '죽습'),
+  B('헌터', '스카우터', '아르데타인의 기술', '타대', '기술'), B('헌터', '스카우터', '진화의 유산', '', '유산'),
+  B('헌터', '건슬링어', '피스메이커', '', '피메'), B('헌터', '건슬링어', '사냥의 시간', '', '사시'),
+  B('마법사', '바드', '절실한 구원', '', '절구'), B('마법사', '바드', '진실된 용맹', '타대', '진용'),
+  B('마법사', '서머너', '상급 소환사', '타대', '상소'), B('마법사', '서머너', '넘치는 교감', '타대', '교감'),
+  B('마법사', '아르카나', '황후의 은총', '타대', '황후'), B('마법사', '아르카나', '황제의 칙령', '타대', '황제'),
+  B('마법사', '소서리스', '점화', '타대', '점화'), B('마법사', '소서리스', '환류', '타대', '환류'),
+  B('암살자', '블레이드', '잔재된 기운', '사멸', '잔재'), B('암살자', '블레이드', '버스트', '사멸', '버스트'),
+  B('암살자', '데모닉', '멈출 수 없는 충동', '', '충동'), B('암살자', '데모닉', '완벽한 억제', '', '억제'),
+  B('암살자', '리퍼', '달의 소리', '사멸', '달소'), B('암살자', '리퍼', '갈증', '사멸', '갈증'),
+  B('암살자', '소울이터', '만월의 집행자', '', '만월'), B('암살자', '소울이터', '그믐의 경계', '', '그믐'),
+  B('스페셜리스트', '도화가', '만개', '', '만개'), B('스페셜리스트', '도화가', '회귀', '타대', '회귀'),
+  B('스페셜리스트', '기상술사', '질풍노도', '타대', '질풍'), B('스페셜리스트', '기상술사', '이슬비', '타대', '이슬비'),
+  B('스페셜리스트', '환수사', '야성', '', '야성'), B('스페셜리스트', '환수사', '환수 각성', '', '환각'),
+];
+function cleanBuilds(v: unknown): ReturnType<typeof B>[] | null {
+  if (!Array.isArray(v) || v.length > 300) return null;
+  const out: ReturnType<typeof B>[] = [];
+  for (const r of v) {
+    const t = (x: unknown, max: number) => (typeof x === 'string' && x.trim().length <= max ? x.trim() : null);
+    const row = { root: t(r?.root, 10), cls: t(r?.cls, 12), name: t(r?.name, 20), type: t(r?.type, 4), short: t(r?.short, 8) };
+    if (row.root === null || row.cls === null || row.name === null || row.type === null || row.short === null) return null;
+    if (!row.root || !row.cls) return null;
+    out.push(row as ReturnType<typeof B>);
+  }
+  return out;
+}
+function buildsOf(st: Record<string, string>): ReturnType<typeof B>[] {
+  try { return cleanBuilds(JSON.parse(st.builds || 'null')) || DEFAULT_BUILDS; } catch (_e) { return DEFAULT_BUILDS; }
+}
 const validName = (v: unknown): v is string => typeof v === 'string' && /^[0-9A-Za-z가-힣]{2,12}$/.test(v);
 // 원정대 캐릭터 목록: 1700 이상 가운데 아이템 레벨 높은 순으로 limit개의 전투력·길드를 조회
 async function fetchRoster(name: string, limit: number): Promise<any> {
@@ -246,17 +317,18 @@ async function fetchRoster(name: string, limit: number): Promise<any> {
   const all = sib.map((c: any) => ({ nick: c.CharacterName as string, cls: c.CharacterClassName as string, ilvl: num(c.ItemAvgLevel) }));
   const eligible = all.filter((c) => c.ilvl >= MIN_LEVEL).sort((a, b) => b.ilvl - a.ilvl);
   const top = eligible.slice(0, limit);
-  const profs = await Promise.all(top.map((c) => la('/armories/characters/' + q(c.nick) + '/profiles')));
+  const arms = await Promise.all(top.map((c) => armory(c.nick)));
   const chars = top.map((c, i) => ({
     nick: c.nick,
     cls: c.cls,
     ilvl: c.ilvl,
-    cp: num(profs[i]?.CombatPower),
-    guild: (profs[i]?.GuildName as string) || '',
+    cp: num(arms[i].prof?.CombatPower),
+    guild: (arms[i].prof?.GuildName as string) || '',
     sup: SUP.includes(c.cls),
+    ark: arms[i].ark,
   }));
   const names = all.map((c) => c.nick).sort();
-  const row = { roster_key: names[0], names, data: { chars, more: eligible.length - top.length, low: all.length - eligible.length }, fetched_at: new Date().toISOString() };
+  const row = { roster_key: names[0], names, data: { chars, more: eligible.length - top.length, low: all.length - eligible.length }, fetched_at: new Date(Date.now()).toISOString() };
   await db('POST', 'wb_rosters', [row], 'resolution=merge-duplicates');
   return row;
 }
@@ -281,13 +353,25 @@ async function handle(b: any, ip: string): Promise<any> {
     if (env('LOSTARK_API_KEY') && (!check || nowMs - check.at > 10 * 60000)) {
       let status = 'ok';
       try { await la('/news/events'); } catch (e) { status = (e as Error).message; }
-      check = { at: nowMs, status };
+      // 직각(아크 패시브) 조회가 되는지도 신청자 한 명으로 확인해 둔다
+      let ark = 'skip';
+      if (status === 'ok') {
+        try {
+          const one = (await db('GET', 'wb_signups?select=char_name&order=updated_at.desc&limit=1'))[0];
+          if (one) {
+            const a = await armory(one.char_name);
+            ark = !a.prof ? 'no-profile' : a.ark.title ? 'title' : a.ark.nodes.length ? 'nodes' : 'none';
+          }
+        } catch (_e) { ark = 'error'; }
+      }
+      check = { at: nowMs, status, ark };
       await setSetting('lostark_check', JSON.stringify(check));
     }
     return {
       ok: true,
       secrets: { api: !!env('LOSTARK_API_KEY'), admin: !!env('ADMIN_PASSWORD') || !!st.admin_pw, member: !!env('MEMBER_PASSWORD') || !!st.member_pw, discord: !!hookOf(st) },
       lostark: check ? check.status : 'API 키 없음',
+      ark: check?.ark || 'skip',
     };
   }
 
@@ -513,6 +597,7 @@ async function handle(b: any, ip: string): Promise<any> {
         gather: w.gather,
       },
       signups: rows.map((s: any) => pub(s, admin, open)),
+      builds: buildsOf(st),
       layout: admin || w.published ? w.layout : null,
       ...(admin ? { discord: !!hookOf(st), discordTail: (hookUrl(hookOf(st))?.pathname || '').slice(-4) } : {}),
     };
@@ -530,6 +615,8 @@ async function handle(b: any, ip: string): Promise<any> {
     if (!validName(b.name)) throw new Fail('캐릭터를 골라 주세요');
     let roster = await getRoster(b.name, 30 * 60000);
     if (!roster.data.chars.some((c: any) => c.nick === b.name)) roster = await getRoster(b.name, 30 * 60000, 20);
+    // 직각 정보를 담기 전에 저장해 둔 목록이면 다시 조회한다
+    if (roster.data.chars.some((c: any) => c.nick === b.name && !c.ark)) roster = await fetchRoster(b.name, roster.data.chars.length);
     const chars: any[] = roster.data.chars;
     const me = chars.find((c) => c.nick === b.name);
     if (!me) throw new Fail('신청할 수 없는 캐릭터입니다');
@@ -556,6 +643,8 @@ async function handle(b: any, ip: string): Promise<any> {
       alt_name: alt ? alt.nick : null,
       alt_class: alt ? alt.cls : null,
       alt_power: alt ? alt.cp : null,
+      ark_title: me.ark?.title || null,
+      ark_nodes: me.ark?.nodes || [],
       slots,
       updated_at: new Date().toISOString(),
     };
@@ -715,11 +804,13 @@ async function handle(b: any, ip: string): Promise<any> {
     for (let i = 0; i < rows.length && !limited; i += 8) {
       await Promise.all(rows.slice(i, i + 8).map(async (s: any) => {
         try {
-          const [p, a] = await Promise.all([profile(s.char_name), s.alt_name ? profile(s.alt_name) : Promise.resolve(null)]);
+          const [arm, a] = await Promise.all([armory(s.char_name), s.alt_name ? profile(s.alt_name) : Promise.resolve(null)]);
+          const p = arm.prof;
           const cp = num(p?.CombatPower);
           if (!cp) { failed.push(s.char_name); return; }
           const next = { ...s, combat_power: cp, updated_at: new Date().toISOString() };
           if (num(p.ItemAvgLevel)) next.item_level = num(p.ItemAvgLevel);
+          if (arm.ark.title || arm.ark.nodes.length) { next.ark_title = arm.ark.title || null; next.ark_nodes = arm.ark.nodes; }
           if (p.GuildName === guilds.main || p.GuildName === guilds.sub) next.guild = p.GuildName;
           if (Math.round(+s.combat_power) !== Math.round(cp)) changed.push({ id: s.id, nick: s.char_name, before: +s.combat_power, after: cp });
           const altCp = num(a?.CombatPower);
@@ -738,6 +829,17 @@ async function handle(b: any, ip: string): Promise<any> {
     }
     if (touched.length) await db('POST', 'wb_signups', touched, 'resolution=merge-duplicates');
     return { ok: true, total: rows.length, checked: touched.length, changed, failed, limited };
+  }
+  if (action === 'set_builds') {
+    // 직업별 직각 설정 저장. reset이면 기본값으로 되돌린다
+    if (b.reset) {
+      await db('DELETE', 'wb_settings?key=eq.builds');
+      return { ok: true, builds: DEFAULT_BUILDS };
+    }
+    const next = cleanBuilds(b.builds);
+    if (!next) throw new Fail('직업 설정을 확인해 주세요. 직업은 비워 둘 수 없고, 직각 20자 · 구분 4자 · 줄임말 8자까지입니다');
+    await setSetting('builds', JSON.stringify(next));
+    return { ok: true, builds: next };
   }
   if (action === 'remove_signup') {
     if (typeof b.id !== 'string' || !/^[0-9a-f-]{36}$/.test(b.id)) throw new Fail('신청 내역을 찾을 수 없습니다');
@@ -766,4 +868,4 @@ async function handler(req: Request): Promise<Response> {
 const D = (globalThis as any).Deno;
 if (D && typeof D.serve === 'function') D.serve(handler);
 
-export { handler, cycleStart, kstAt, addDays, defaultDeadline, weekLabel, hashPw, verifyPw };
+export { handler, DEFAULT_BUILDS, cycleStart, kstAt, addDays, defaultDeadline, weekLabel, hashPw, verifyPw };

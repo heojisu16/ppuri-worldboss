@@ -164,15 +164,27 @@
     return { parties: parties, wait: wait, conv: (layout.conv || []).filter(function (id) { return ids[id] && ids[id].alt; }), syn: layout.syn !== false };
   }
 
+  // 신청자의 직각 찾기: 직업 설정(builds)에서 같은 직업 줄 가운데, 조회해 둔 직각 이름과 같은 줄
+  function norm(t) { return String(t || '').replace(/[\s:·.,]/g, ''); }
+  function build(s, builds) {
+    if (!s || !s.ark || !builds) return null;
+    var rows = builds.filter(function (b) { return b.cls === s.cls && b.name; });
+    var hit = function (name) { var n = norm(name); return n ? rows.filter(function (b) { return norm(b.name) === n; })[0] : null; };
+    var found = hit(s.ark.title);
+    (s.ark.nodes || []).forEach(function (n) { if (!found) found = hit(n); });
+    return found || null;
+  }
+
   // 화면에 그릴 내용 계산
-  function view(layout, signups) {
+  function view(layout, signups, builds) {
     var by = {};
     signups.forEach(function (s) { by[s.id] = s; });
     var member = function (id) {
       var s = by[id];
       if (!s) return null;
       if (layout.conv.indexOf(id) >= 0 && s.alt) return { id: id, nick: s.alt.nick, cls: s.alt.cls, role: 'S', cp: s.alt.cp, guild: s.guild, main: s.nick };
-      return { id: id, nick: s.nick, cls: s.cls, role: s.role, cp: s.cp, guild: s.guild, main: null };
+      var b = s.role === 'D' ? build(s, builds) : null;
+      return { id: id, nick: s.nick, cls: s.cls, role: s.role, cp: s.cp, guild: s.guild, main: null, type: b ? b.type : '', eng: b ? b.short || b.name : '' };
     };
     var order = function (a, b) { return a.role === b.role ? b.cp - a.cp : a.role === 'S' ? -1 : 1; };
     var noSup = 0;
@@ -185,7 +197,8 @@
       if (c.dup) warn.push('직업 중복');
       ORDER.forEach(function (s) { if (c.over.indexOf(s) >= 0) warn.push(s + ' 겹침'); });
       var sum = deal.reduce(function (t, m) { return t + m.cp; }, 0);
-      return { index: i, title: (i + 1) + '파티', members: mem, avg: deal.length ? Math.round(sum / deal.length) : 0, syn: ORDER.filter(function (s) { return c.syn[s]; }), warn: warn };
+      var total = mem.reduce(function (t, m) { return t + m.cp; }, 0);
+      return { index: i, title: (i + 1) + '파티', members: mem, avg: deal.length ? Math.round(sum / deal.length) : 0, avgAll: mem.length ? Math.round(total / mem.length) : 0, syn: ORDER.filter(function (s) { return c.syn[s]; }), warn: warn };
     });
     var wait = layout.wait.map(member).filter(Boolean).sort(byCp);
     var all = [];
@@ -232,7 +245,7 @@
     return L;
   }
 
-  var api = { SYNERGY: SYNERGY, ORDER: ORDER, pick: pick, pool: pool, slotInfo: slotInfo, bestSlot: bestSlot, check: check, autoLayout: autoLayout, reconcile: reconcile, view: view, swap: swap, toParty: toParty, toWait: toWait };
+  var api = { build: build, norm: norm, SYNERGY: SYNERGY, ORDER: ORDER, pick: pick, pool: pool, slotInfo: slotInfo, bestSlot: bestSlot, check: check, autoLayout: autoLayout, reconcile: reconcile, view: view, swap: swap, toParty: toParty, toWait: toWait };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.WBLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

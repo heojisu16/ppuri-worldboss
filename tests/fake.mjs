@@ -92,6 +92,23 @@ function game(url, init) {
     }
     return new Response('null', { status: 200 });
   }
+  m = path.match(/^\/armories\/characters\/([^/]+)$/);
+  if (m) {
+    // 묶음 조회: 프로필 + 아크 패시브. _ark(직각 이름)가 있으면 Title과 깨달음 노드로 내려준다
+    if (lostark.noArmory) return new Response('', { status: 400 });
+    for (const list of Object.values(lostark.rosters)) {
+      const c = list.find((x) => x.CharacterName === m[1]);
+      if (c) return new Response(JSON.stringify({
+        ArmoryProfile: { CharacterName: c.CharacterName, CharacterClassName: c.CharacterClassName, ItemAvgLevel: c.ItemAvgLevel, CombatPower: c._cp, GuildName: c._guild },
+        ArkPassive: c._ark ? { Title: c._title === undefined ? c._ark : c._title, IsArkPassive: true, Effects: [
+          { Name: '진화', Description: "<FONT color='#F1D594'>진화</FONT> 1티어 치명 Lv.10" },
+          { Name: '깨달음', Description: "<FONT color='#83E9FF'>깨달음</FONT> 1티어 " + c._ark + ' Lv.1' },
+          { Name: '깨달음', Description: "<FONT color='#83E9FF'>깨달음</FONT> 2티어 보조 노드 Lv.3" },
+        ] } : { Title: null, IsArkPassive: false, Effects: [] },
+      }), { status: 200 });
+    }
+    return new Response('null', { status: 200 });
+  }
   return new Response('', { status: 404 });
 }
 

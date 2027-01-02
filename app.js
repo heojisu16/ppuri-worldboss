@@ -493,9 +493,10 @@
   }
   function memberHtml(m, edit, meId) {
     var cls = 'm' + (m.role === 'S' ? ' sup' : '') + (m.id === meId ? ' me' : '') + (S.pick === m.id ? ' pick' : '');
-    var sub = esc(m.cls) + (m.guild !== S.data.guilds.main ? ' · ' + esc(m.guild) : '') + (m.main ? ' · 본캐 ' + esc(m.main) : '');
+    var syn = m.role === 'D' ? L.SYNERGY[m.cls] || [] : [];
+    var sub = esc(m.cls) + (m.eng ? ' · ' + esc(m.eng) : '') + (syn.length ? ' · ' + esc(syn.join('·')) : '') + (m.guild !== S.data.guilds.main ? ' · ' + esc(m.guild) : '') + (m.main ? ' · 본캐 ' + esc(m.main) : '');
     return '<div class="' + cls + '" data-id="' + esc(m.id) + '"' + (edit ? ' draggable="true" role="button" tabindex="0" aria-pressed="' + (S.pick === m.id) + '"' : '') + '>' +
-      '<span class="tag' + (m.role === 'S' ? ' sup' : '') + '">' + (m.role === 'S' ? '서폿' : '딜러') + '</span>' +
+      '<span class="tag' + (m.role === 'S' ? ' sup' : m.type === '사멸' ? ' ta' : m.type === '타대' ? ' tb' : '') + '">' + (m.role === 'S' ? '서폿' : esc(m.type || '딜러')) + '</span>' +
       '<span class="who"><b>' + esc(m.nick) + '</b><span>' + sub + '</span></span>' +
       '<span class="mono">' + num(m.cp) + '</span></div>';
   }
@@ -538,7 +539,7 @@
       return '<main class="page">' + head('<div class="meta"><span>확정 <strong>' + esc(slotLabel(slot)) + '</strong></span></div>') +
         '<div class="card empty">' + (admin ? '편성을 준비하고 있습니다.' : '편성표가 아직 공개되지 않았습니다. 관리자가 공개하면 여기에서 볼 수 있습니다.') + '</div></main>';
     }
-    var v = L.view(lay, d.signups);
+    var v = L.view(lay, d.signups, d.builds);
     var mine = mySignup();
     var meId = mine ? mine.id : null;
     var st = v.stats;
@@ -557,6 +558,7 @@
         '<button class="btn small" data-act="recompose">다시 편성</button>' +
         '<button class="btn small" data-act="add-party"' + (lay.parties.length >= 10 ? ' disabled' : '') + '>파티 추가</button>' +
         '<button class="btn small" data-act="refresh-power">전투력 다시 조회</button>' +
+        '<button class="btn small" data-act="builds-open">직업 설정</button>' +
         '<button class="btn small" data-act="copy">편성표 복사</button>' +
         (trial ? '</div>' :
         '<button class="btn small' + (w.published ? ' dark' : ' pub') + '" data-act="publish">' + (w.published ? '공개 중 · 내리기' : '길드원에게 공개') + '</button>' +
@@ -598,8 +600,9 @@
     v.parties.forEach(function (p) {
       var has = p.members.some(function (m) { return m.id === meId; });
       html += '<section class="party' + (has ? ' mine' : '') + '" data-party="' + p.index + '">' +
-        '<div class="party-head"><h2>' + p.title + (has ? ' · 내 파티' : '') + '</h2><span>딜러 평균 <b>' + num(p.avg) + '</b></span></div>' +
-        '<div class="syn">' + p.syn.map(function (s) { return '<span>' + esc(s) + '</span>'; }).join('') + p.warn.map(function (s) { return '<span class="w">' + esc(s) + '</span>'; }).join('') + '</div>' +
+        '<div class="party-head"><h2>' + p.title + (has ? ' · 내 파티' : '') + '</h2>' +
+        '<div class="syn">' + p.syn.map(function (s) { return '<span>' + esc(s) + '</span>'; }).join('') + p.warn.map(function (s) { return '<span class="w">' + esc(s) + '</span>'; }).join('') + '</div></div>' +
+        '<div class="party-avg"><span>전체 평균 <b>' + num(p.avgAll) + '</b></span><span>딜러 평균 <b>' + num(p.avg) + '</b></span></div>' +
         '<div class="members">' + (p.members.length ? p.members.map(function (m) { return memberHtml(m, admin, meId); }).join('') : '<p class="note" style="padding:14px 4px">빈 파티</p>') + '</div></section>';
     });
     html += '</div>';
@@ -709,6 +712,67 @@
       (m.scope === 'now' ? '<label class="tick"><input type="checkbox" data-change="sched-once"' + (m.once ? ' checked' : '') + '>이번 주만 적용</label>' : '') + '</div></div>' +
       '<div class="row" style="justify-content:flex-end"><button class="btn small" data-act="modal-close">닫기</button><button class="btn small dark" data-act="sched-save">저장</button></div>' +
       '</div></div>';
+    return html;
+  }
+
+  // ---------- 모달: 직업 설정 (관리자) ----------
+  // 직업마다 직각 · 구분(사멸·타대) · 줄임말을 정해 두면 파티 편성표에 그대로 보인다
+  var ROOTS = ['전사', '무도가', '헌터', '마법사', '암살자', '스페셜리스트'];
+  function bRoots(rows) {
+    var out = ROOTS.slice();
+    rows.forEach(function (r) { if (out.indexOf(r.root) < 0) out.push(r.root); });
+    return out;
+  }
+  // 신청자가 쓰는 직각 가운데 설정에 없는 것 (딜러만)
+  function bMissing(rows) {
+    var seen = {};
+    S.data.signups.forEach(function (s) {
+      if (s.role !== 'D' || !s.ark || L.build(s, rows)) return;
+      var name = s.ark.title || (s.ark.nodes || [])[0];
+      if (!name) return;
+      var k = s.cls + '/' + name;
+      seen[k] = seen[k] || { cls: s.cls, name: name, n: 0 };
+      seen[k].n++;
+    });
+    return Object.keys(seen).map(function (k) { return seen[k]; });
+  }
+  function bSync() {
+    if (!S.builds) return;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-b]'), function (el) {
+      var p = el.getAttribute('data-b').split('/');
+      if (S.builds.rows[+p[0]]) S.builds.rows[+p[0]][p[1]] = el.value.trim();
+    });
+  }
+  function viewBuilds() {
+    var m = S.builds;
+    var html = '<div class="overlay" data-act="modal-close"><div class="modal wide" role="dialog" aria-modal="true" aria-label="직업 설정" data-modal>' +
+      '<div class="between"><h2>직업 설정</h2><button class="x" data-act="modal-close" aria-label="닫기">×</button></div>';
+    var miss = bMissing(m.rows);
+    if (miss.length) {
+      html += '<div class="stack" style="gap:8px"><p class="label">신청자가 쓰는데 설정에 없는 직각</p><div class="names">' + miss.map(function (x, i) {
+        return '<button type="button" class="chipbtn" data-act="builds-add-miss" data-v="' + i + '">' + esc(x.cls) + ' · ' + esc(x.name) + ' ' + x.n + '명 <b>추가</b></button>';
+      }).join('') + '</div></div>';
+    }
+    html += '<datalist id="btypes"><option value="사멸"><option value="타대"></datalist><div class="broots" data-keep="broots">';
+    bRoots(m.rows).forEach(function (root) {
+      var open = !!m.open[root];
+      var idx = [];
+      m.rows.forEach(function (r, i) { if (r.root === root) idx.push(i); });
+      html += '<section class="broot"><button type="button" class="broot-head" data-act="builds-toggle" data-v="' + esc(root) + '" aria-expanded="' + open + '"><b>' + esc(root) + '</b><span>' + idx.length + '</span><i>' + (open ? '접기' : '펼치기') + '</i></button>';
+      if (open) {
+        html += '<div class="brows">' + (idx.length ? '<div class="brow head"><span>직업</span><span>직각</span><span>구분</span><span>줄임말</span><span></span></div>' : '');
+        idx.forEach(function (i) {
+          var r = m.rows[i];
+          var inp = function (f, max, extra) { return '<input class="input small" data-b="' + i + '/' + f + '" maxlength="' + max + '" value="' + esc(r[f]) + '" aria-label="' + ({ cls: '직업', name: '직각', type: '구분', short: '줄임말' })[f] + '"' + (extra || '') + '>'; };
+          html += '<div class="brow">' + inp('cls', 12) + inp('name', 20) + inp('type', 4, ' list="btypes"') + inp('short', 8) +
+            '<button type="button" class="x" data-act="builds-del" data-v="' + i + '" aria-label="삭제">×</button></div>';
+        });
+        html += '<button type="button" class="btn small" data-act="builds-add" data-v="' + esc(root) + '">추가</button></div>';
+      }
+      html += '</section>';
+    });
+    html += '</div><div class="between"><button class="link" style="min-height:36px" data-act="builds-reset">기본값으로 되돌리기</button>' +
+      '<div class="row"><button class="btn small" data-act="modal-close">닫기</button><button class="btn small dark" data-act="builds-save">저장</button></div></div></div></div>';
     return html;
   }
 
@@ -882,10 +946,11 @@
     }
     if (S.token && S.data) {
       if (S.sched && isAdmin()) html += viewSched();
+      else if (S.builds && isAdmin()) html += viewBuilds();
       else if (S.fb && !S.fb.page) html += viewFb();
     }
     app.innerHTML = html;
-    document.body.style.overflow = S.token && S.data && (S.sched || (S.fb && !S.fb.page)) ? 'hidden' : '';
+    document.body.style.overflow = S.token && S.data && (S.sched || S.builds || (S.fb && !S.fb.page)) ? 'hidden' : '';
     if (focus === 'fb-title' || focus === 'fb-body') { var back = document.getElementById(focus); if (back) { back.focus(); try { back.setSelectionRange(back.value.length, back.value.length); } catch (e) { /* 무시 */ } } }
     Array.prototype.forEach.call(app.querySelectorAll('[data-keep]'), function (el) {
       var k = keep[el.getAttribute('data-keep')];
@@ -904,6 +969,7 @@
     if (r !== 'signup') S.su = null;
     if (r !== 'parties') S.trial = null;
     S.sched = null;
+    S.builds = null;
     S.fb = null;
     if (r === 'inbox') { S.fb = { page: true, tab: 'new', items: null, loading: true, open: null, imgs: {}, form: null }; if (S.token) fbLoad(); }
     render();
@@ -970,9 +1036,46 @@
     'modal-close': function (v, el, e) {
       if (e && el.classList.contains('overlay') && e.target !== el) return;
       if (S.fb && S.fb.form && (S.fb.form.title || S.fb.form.body || S.fb.form.images.length)) { fbSync(); if (!confirm('적던 내용을 지우고 닫을까요?')) return; }
+      if (S.builds) { bSync(); if (S.builds.was !== JSON.stringify(S.builds.rows) && !confirm('바꾼 내용을 저장하지 않고 닫을까요?')) return; }
       S.sched = null;
+      S.builds = null;
       S.fb = null;
       render();
+    },
+    'builds-open': function () {
+      var rows = S.data.builds.map(function (r) { return { root: r.root, cls: r.cls, name: r.name, type: r.type, short: r.short }; });
+      S.builds = { rows: rows, open: {}, was: JSON.stringify(rows) };
+      render();
+    },
+    'builds-toggle': function (v) { bSync(); S.builds.open[v] = !S.builds.open[v]; render(); },
+    'builds-add': function (v) {
+      bSync();
+      S.builds.rows.push({ root: v, cls: '', name: '', type: '', short: '' });
+      render();
+      var all = document.querySelectorAll('[data-b="' + (S.builds.rows.length - 1) + '/cls"]');
+      if (all[0]) all[0].focus();
+    },
+    'builds-add-miss': function (v) {
+      bSync();
+      var x = bMissing(S.builds.rows)[+v];
+      if (!x) return;
+      var same = S.builds.rows.filter(function (r) { return r.cls === x.cls; })[0];
+      var root = same ? same.root : '기타';
+      S.builds.rows.push({ root: root, cls: x.cls, name: x.name, type: '', short: '' });
+      S.builds.open[root] = true;
+      render();
+    },
+    'builds-del': function (v) { bSync(); S.builds.rows.splice(+v, 1); render(); },
+    'builds-reset': function () {
+      if (!confirm('직업 설정을 처음 기본값으로 되돌릴까요? 지금까지 고친 내용은 사라집니다.')) return;
+      run(api('set_builds', { reset: true }).then(function () { S.builds = null; return refresh(); }), '기본값으로 되돌렸습니다').then(render, function () { render(); });
+    },
+    'builds-save': function () {
+      bSync();
+      var rows = S.builds.rows;
+      var bad = rows.filter(function (r) { return !r.cls; })[0];
+      if (bad) { S.builds.open[bad.root] = true; render(); toast('직업이 비어 있는 줄이 있습니다. 채우거나 삭제해 주세요'); return; }
+      run(api('set_builds', { builds: rows }).then(function () { S.builds = null; return refresh(); }), '직업 설정을 저장했습니다').then(render, function () { render(); });
     },
     'sched-open': function () {
       var days = { fri: [], sun: [], tue: [] };
@@ -1370,7 +1473,7 @@
     fbAddFiles(e.dataTransfer.files);
   });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && (S.sched || (S.fb && !S.fb.page))) acts['modal-close'](null, { classList: { contains: function () { return false; } } });
+    if (e.key === 'Escape' && (S.sched || S.builds || (S.fb && !S.fb.page))) acts['modal-close'](null, { classList: { contains: function () { return false; } } });
   });
   window.addEventListener('hashchange', enter);
   enter();

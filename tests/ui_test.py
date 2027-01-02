@@ -371,9 +371,8 @@ with sync_playwright() as pw:
     eq(a.locator('.broots').count(), 0, '고치던 중 닫으면 물어본 뒤 닫힘')
     eq(row.locator('.tag').inner_text(), '사멸', '닫으면 고치던 내용은 반영되지 않음')
     a.click('[data-act="builds-open"]')
-    a.click('[data-act="builds-reset"]')
-    a.wait_for_function("document.getElementById('toast').textContent === '기본값으로 되돌렸습니다'")
-    eq([row.locator('.tag').inner_text(), k.locator('.tag').inner_text()], ['타대', '딜러'], '기본값으로 되돌리기')
+    eq(a.locator('text=기본값으로 되돌리기').count(), 0, '기본값으로 되돌리기 단추 없음')
+    a.click('.modal .x[data-act="modal-close"]')
 
     print('5. 길드원: 편성표')
     m.goto(BASE + '/')

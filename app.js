@@ -774,8 +774,7 @@
       }
       html += '</section>';
     });
-    html += '</div><div class="between"><button class="link" style="min-height:36px" data-act="builds-reset">기본값으로 되돌리기</button>' +
-      '<div class="row"><button class="btn small" data-act="modal-close">닫기</button><button class="btn small dark" data-act="builds-save">저장</button></div></div></div></div>';
+    html += '</div><div class="row" style="justify-content:flex-end"><button class="btn small" data-act="modal-close">닫기</button><button class="btn small dark" data-act="builds-save">저장</button></div></div></div>';
     return html;
   }
 
@@ -1069,10 +1068,6 @@
       render();
     },
     'builds-del': function (v) { bSync(); S.builds.rows.splice(+v, 1); render(); },
-    'builds-reset': function () {
-      if (!confirm('직업 설정을 처음 기본값으로 되돌릴까요? 지금까지 고친 내용은 사라집니다.')) return;
-      run(api('set_builds', { reset: true }).then(function () { S.builds = null; return refresh(); }), '기본값으로 되돌렸습니다').then(render, function () { render(); });
-    },
     'builds-save': function () {
       bSync();
       var rows = S.builds.rows;

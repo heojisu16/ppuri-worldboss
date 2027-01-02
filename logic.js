@@ -195,10 +195,9 @@
       var warn = [];
       if (mem.length && !mem.some(function (m) { return m.role === 'S'; })) { warn.push('서폿 없음'); noSup++; }
       if (c.dup) warn.push('직업 중복');
-      ORDER.forEach(function (s) { if (c.over.indexOf(s) >= 0) warn.push(s + ' 겹침'); });
       var sum = deal.reduce(function (t, m) { return t + m.cp; }, 0);
       var total = mem.reduce(function (t, m) { return t + m.cp; }, 0);
-      return { index: i, title: (i + 1) + '파티', members: mem, avg: deal.length ? Math.round(sum / deal.length) : 0, avgAll: mem.length ? Math.round(total / mem.length) : 0, syn: ORDER.filter(function (s) { return c.syn[s]; }), warn: warn };
+      return { index: i, title: (i + 1) + '파티', members: mem, avg: deal.length ? Math.round(sum / deal.length) : 0, avgAll: mem.length ? Math.round(total / mem.length) : 0, count: c.syn, over: c.over, syn: ORDER.filter(function (s) { return c.syn[s]; }), warn: warn };
     });
     var wait = layout.wait.map(member).filter(Boolean).sort(byCp);
     var all = [];

@@ -601,7 +601,7 @@
       var has = p.members.some(function (m) { return m.id === meId; });
       html += '<section class="party' + (has ? ' mine' : '') + '" data-party="' + p.index + '">' +
         '<div class="party-head"><h2>' + p.title + (has ? ' · 내 파티' : '') + '</h2>' +
-        '<div class="syn">' + p.syn.map(function (s) { return '<span>' + esc(s) + '</span>'; }).join('') + p.warn.map(function (s) { return '<span class="w">' + esc(s) + '</span>'; }).join('') + '</div></div>' +
+        '<div class="syn">' + p.syn.map(function (s) { return '<span' + (p.over.indexOf(s) >= 0 ? ' class="w"' : '') + '>' + esc(s) + (p.count[s] > 1 ? ' x' + p.count[s] : '') + '</span>'; }).join('') + p.warn.map(function (s) { return '<span class="w">' + esc(s) + '</span>'; }).join('') + '</div></div>' +
         '<div class="party-avg"><span>전체 평균 <b>' + num(p.avgAll) + '</b></span><span>딜러 평균 <b>' + num(p.avg) + '</b></span></div>' +
         '<div class="members">' + (p.members.length ? p.members.map(function (m) { return memberHtml(m, admin, meId); }).join('') : '<p class="note" style="padding:14px 4px">빈 파티</p>') + '</div></section>';
     });

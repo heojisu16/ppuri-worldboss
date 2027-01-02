@@ -63,16 +63,32 @@
     return best && best.n > 0 ? best : null;
   }
 
-  // 파티 안 딜러들의 직업·시너지 겹침 (방깎은 겹쳐도 손해가 없어 제외)
+  // 시너지: 직업 설정(builds)에 그 직업 줄이 있으면 직각에 맞는 줄(직각을 모르면 첫 줄)의 값, 없으면 위 기본표
+  var BUILDS = null;
+  function setBuilds(b) { BUILDS = b || null; }
+  function synOf(m) {
+    if (BUILDS) {
+      var rows = BUILDS.filter(function (b) { return b.cls === m.cls; });
+      if (rows.length) return (build(m, BUILDS) || rows[0]).syn || [];
+    }
+    return SYNERGY[m.cls] || [];
+  }
+
+  // 파티 안 딜러들의 직업·시너지 겹침 (방깎은 겹쳐도 손해가 없어 제외). 같은 직업끼리는 시너지를 한 번만 센다
   function check(deal) {
     var cls = {};
-    deal.forEach(function (m) { cls[m.cls] = (cls[m.cls] || 0) + 1; });
+    var by = {};
+    deal.forEach(function (m) {
+      cls[m.cls] = (cls[m.cls] || 0) + 1;
+      by[m.cls] = by[m.cls] || {};
+      (m.syn || synOf(m)).forEach(function (s) { by[m.cls][s] = 1; });
+    });
     var syn = {};
     var dup = false;
     var score = 0;
     Object.keys(cls).forEach(function (c) {
       if (cls[c] > 1) { dup = true; score += 3 * (cls[c] - 1); }
-      (SYNERGY[c] || []).forEach(function (s) { syn[s] = (syn[s] || 0) + 1; });
+      Object.keys(by[c]).forEach(function (s) { syn[s] = (syn[s] || 0) + 1; });
     });
     var over = [];
     Object.keys(syn).forEach(function (s) {
@@ -184,7 +200,7 @@
       if (!s) return null;
       if (layout.conv.indexOf(id) >= 0 && s.alt) return { id: id, nick: s.alt.nick, cls: s.alt.cls, role: 'S', cp: s.alt.cp, guild: s.guild, main: s.nick };
       var b = s.role === 'D' ? build(s, builds) : null;
-      return { id: id, nick: s.nick, cls: s.cls, role: s.role, cp: s.cp, guild: s.guild, main: null, type: b ? b.type : '', eng: b ? b.short || b.name : '' };
+      return { id: id, nick: s.nick, cls: s.cls, role: s.role, cp: s.cp, guild: s.guild, main: null, type: b ? b.type : '', eng: b ? b.short || b.name : '', syn: s.role === 'D' ? synOf(s) : [] };
     };
     var order = function (a, b) { return a.role === b.role ? b.cp - a.cp : a.role === 'S' ? -1 : 1; };
     var noSup = 0;
@@ -197,7 +213,7 @@
       if (c.dup) warn.push('직업 중복');
       var sum = deal.reduce(function (t, m) { return t + m.cp; }, 0);
       var total = mem.reduce(function (t, m) { return t + m.cp; }, 0);
-      return { index: i, title: (i + 1) + '파티', members: mem, avg: deal.length ? Math.round(sum / deal.length) : 0, avgAll: mem.length ? Math.round(total / mem.length) : 0, count: c.syn, over: c.over, syn: ORDER.filter(function (s) { return c.syn[s]; }), warn: warn };
+      return { index: i, title: (i + 1) + '파티', members: mem, avg: deal.length ? Math.round(sum / deal.length) : 0, avgAll: mem.length ? Math.round(total / mem.length) : 0, count: c.syn, over: c.over, syn: ORDER.filter(function (s) { return c.syn[s]; }).concat(Object.keys(c.syn).filter(function (s) { return ORDER.indexOf(s) < 0; })), warn: warn };
     });
     var wait = layout.wait.map(member).filter(Boolean).sort(byCp);
     var all = [];
@@ -244,7 +260,7 @@
     return L;
   }
 
-  var api = { build: build, norm: norm, SYNERGY: SYNERGY, ORDER: ORDER, pick: pick, pool: pool, slotInfo: slotInfo, bestSlot: bestSlot, check: check, autoLayout: autoLayout, reconcile: reconcile, view: view, swap: swap, toParty: toParty, toWait: toWait };
+  var api = { setBuilds: setBuilds, synOf: synOf, build: build, norm: norm, SYNERGY: SYNERGY, ORDER: ORDER, pick: pick, pool: pool, slotInfo: slotInfo, bestSlot: bestSlot, check: check, autoLayout: autoLayout, reconcile: reconcile, view: view, swap: swap, toParty: toParty, toWait: toWait };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.WBLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

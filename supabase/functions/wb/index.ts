@@ -263,7 +263,16 @@ async function armory(name: string): Promise<{ prof: any; ark: { title: string; 
 }
 // 직업별 직각 설정: 분류(root) · 직업(cls) · 직각(name) · 구분(type: 사멸·타대 등) · 줄임말(short)
 // 관리자가 사이트에서 고치면 wb_settings의 builds에 저장되고, 없으면 아래 기본값을 쓴다
-const B = (root: string, cls: string, name: string, type: string, short: string) => ({ root, cls, name, type, short });
+// 시너지 기본값(직업별). 직업 설정에서 줄마다 바꿀 수 있고, 시너지 칸 없이 저장돼 있던 줄은 이 값으로 채운다
+const SYN_BY_CLS: Record<string, string[]> = {
+  '디스트로이어': ['방깎'], '워로드': ['방깎', '백헤드'], '블래스터': ['방깎'], '서머너': ['방깎'], '리퍼': ['방깎'], '환수사': ['방깎'],
+  '배틀마스터': ['치적'], '스트라이커': ['치적'], '데빌헌터': ['치적'], '건슬링어': ['치적'], '아르카나': ['치적'], '기상술사': ['치적'],
+  '창술사': ['치피증'], '호크아이': ['치피증'],
+  '버서커': ['피증'], '슬레이어': ['피증'], '인파이터': ['피증'], '브레이커': ['피증'], '소서리스': ['피증'], '데모닉': ['피증'], '소울이터': ['피증'],
+  '기공사': ['공증'], '스카우터': ['공증'],
+  '블레이드': ['백헤드'],
+};
+const B = (root: string, cls: string, name: string, type: string, short: string) => ({ root, cls, name, type, short, syn: SYN_BY_CLS[cls] || [] });
 const DEFAULT_BUILDS = [
   B('전사', '버서커', '광기', '타대', '광기'), B('전사', '버서커', '광전사의 비기', '타대', '비기'),
   B('전사', '디스트로이어', '분노의 망치', '', '분망'), B('전사', '디스트로이어', '중력 수련', '타대', '중수'),
@@ -277,7 +286,7 @@ const DEFAULT_BUILDS = [
   B('무도가', '창술사', '절정', '사멸', '절정'), B('무도가', '창술사', '절제', '사멸', '절제'),
   B('무도가', '스트라이커', '일격필살', '사멸', '일격'), B('무도가', '스트라이커', '오의난무', '사멸', '난무'),
   B('무도가', '브레이커', '수라의 길', '사멸', '수라'), B('무도가', '브레이커', '권왕파천무', '타대', '권왕'),
-  B('헌터', '데빌헌터', '강화 무기', '사멸', '강무'), B('헌터', '데빌헌터', '핸드거너', '사멸', '핸건'),
+  B('헌터', '데빌헌터', '전술 탄환', '사멸', '전탄'), B('헌터', '데빌헌터', '핸드거너', '사멸', '핸건'),
   B('헌터', '블래스터', '화력 강화', '타대', '화강'), B('헌터', '블래스터', '포격 강화', '타대', '포강'),
   B('헌터', '호크아이', '두 번째 동료', '타대', '두동'), B('헌터', '호크아이', '죽음의 습격', '타대', '죽습'),
   B('헌터', '스카우터', '아르데타인의 기술', '타대', '기술'), B('헌터', '스카우터', '진화의 유산', '', '유산'),
@@ -302,7 +311,10 @@ function cleanBuilds(v: unknown): ReturnType<typeof B>[] | null {
     const row = { root: t(r?.root, 10), cls: t(r?.cls, 12), name: t(r?.name, 20), type: t(r?.type, 4), short: t(r?.short, 8) };
     if (row.root === null || row.cls === null || row.name === null || row.type === null || row.short === null) return null;
     if (!row.root || !row.cls) return null;
-    out.push(row as ReturnType<typeof B>);
+    const syn = Array.isArray(r?.syn)
+      ? [...new Set((r.syn as unknown[]).filter((x): x is string => typeof x === 'string' && !!x.trim() && x.trim().length <= 6).map((x) => x.trim()))].slice(0, 6)
+      : SYN_BY_CLS[row.cls] || [];
+    out.push({ ...row, syn } as ReturnType<typeof B>);
   }
   return out;
 }

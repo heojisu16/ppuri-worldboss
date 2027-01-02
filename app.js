@@ -135,6 +135,7 @@
   function refresh() {
     return api('state').then(function (d) {
       S.data = d;
+      L.setBuilds(d.builds);
       return d;
     });
   }
@@ -493,7 +494,7 @@
   }
   function memberHtml(m, edit, meId) {
     var cls = 'm' + (m.role === 'S' ? ' sup' : '') + (m.id === meId ? ' me' : '') + (S.pick === m.id ? ' pick' : '');
-    var syn = m.role === 'D' ? L.SYNERGY[m.cls] || [] : [];
+    var syn = m.syn || [];
     var sub = esc(m.cls) + (m.eng ? ' · ' + esc(m.eng) : '') + (syn.length ? ' · ' + esc(syn.join('·')) : '') + (m.guild !== S.data.guilds.main ? ' · ' + esc(m.guild) : '') + (m.main ? ' · 본캐 ' + esc(m.main) : '');
     return '<div class="' + cls + '" data-id="' + esc(m.id) + '"' + (edit ? ' draggable="true" role="button" tabindex="0" aria-pressed="' + (S.pick === m.id) + '"' : '') + '>' +
       '<span class="tag' + (m.role === 'S' ? ' sup' : m.type === '사멸' ? ' ta' : m.type === '타대' ? ' tb' : '') + '">' + (m.role === 'S' ? '서폿' : esc(m.type || '딜러')) + '</span>' +
@@ -745,7 +746,7 @@
   }
   function viewBuilds() {
     var m = S.builds;
-    var html = '<div class="overlay" data-act="modal-close"><div class="modal wide" role="dialog" aria-modal="true" aria-label="직업 설정" data-modal>' +
+    var html = '<div class="overlay" data-act="modal-close"><div class="modal wide builds" role="dialog" aria-modal="true" aria-label="직업 설정" data-modal>' +
       '<div class="between"><h2>직업 설정</h2><button class="x" data-act="modal-close" aria-label="닫기">×</button></div>';
     var miss = bMissing(m.rows);
     if (miss.length) {
@@ -760,7 +761,7 @@
       m.rows.forEach(function (r, i) { if (r.root === root) idx.push(i); });
       html += '<section class="broot"><button type="button" class="broot-head" data-act="builds-toggle" data-v="' + esc(root) + '" aria-expanded="' + open + '"><b>' + esc(root) + '</b><span>' + idx.length + '</span><i>' + (open ? '접기' : '펼치기') + '</i></button>';
       if (open) {
-        html += '<div class="brows">' + (idx.length ? '<div class="brow head"><span>직업</span><span>직각</span><span>구분</span><span>줄임말</span><span></span></div>' : '');
+        html += '<div class="brows">' + (idx.length ? '<div class="brow head"><span>직업</span><span>직각</span><span>구분</span><span>줄임말</span><span>시너지</span><span></span></div>' : '');
         idx.forEach(function (i) {
           var r = m.rows[i];
           var inp = function (f, max, extra) { return '<input class="input small" data-b="' + i + '/' + f + '" maxlength="' + max + '" value="' + esc(r[f]) + '" aria-label="' + ({ cls: '직업', name: '직각', type: '구분', short: '줄임말' })[f] + '"' + (extra || '') + '>'; };
@@ -768,7 +769,13 @@
             '<select class="input small" data-b="' + i + '/type" aria-label="구분">' + ['', '타대', '사멸'].concat(r.type && r.type !== '타대' && r.type !== '사멸' ? [r.type] : []).map(function (t) {
               return '<option value="' + esc(t) + '"' + (t === r.type ? ' selected' : '') + '>' + esc(t || '선택') + '</option>';
             }).join('') + '</select>' + inp('short', 8) +
+            '<button type="button" class="input small bsynbtn' + (m.pop === i ? ' on' : '') + '" data-act="builds-syn" data-v="' + i + '" aria-expanded="' + (m.pop === i) + '" aria-label="시너지"><span>' + esc((r.syn || []).join('·') || '선택') + '</span><i>▾</i></button>' +
             '<button type="button" class="x" data-act="builds-del" data-v="' + i + '" aria-label="삭제">×</button></div>';
+          if (m.pop === i) {
+            html += '<div class="bsyn">' + L.ORDER.concat((r.syn || []).filter(function (x) { return L.ORDER.indexOf(x) < 0; })).map(function (x) {
+              return '<label class="tick"><input type="checkbox" data-change="b-syn" data-v="' + i + '/' + esc(x) + '"' + ((r.syn || []).indexOf(x) >= 0 ? ' checked' : '') + '>' + esc(x) + '</label>';
+            }).join('') + '</div>';
+          }
         });
         html += '<button type="button" class="btn small" data-act="builds-add" data-v="' + esc(root) + '">추가</button></div>';
       }
@@ -1045,14 +1052,16 @@
       render();
     },
     'builds-open': function () {
-      var rows = S.data.builds.map(function (r) { return { root: r.root, cls: r.cls, name: r.name, type: r.type, short: r.short }; });
-      S.builds = { rows: rows, open: {}, was: JSON.stringify(rows) };
+      var rows = S.data.builds.map(function (r) { return { root: r.root, cls: r.cls, name: r.name, type: r.type, short: r.short, syn: (r.syn || []).slice() }; });
+      S.builds = { rows: rows, open: {}, pop: null, was: JSON.stringify(rows) };
       render();
     },
-    'builds-toggle': function (v) { bSync(); S.builds.open[v] = !S.builds.open[v]; render(); },
+    'builds-toggle': function (v) { bSync(); S.builds.open[v] = !S.builds.open[v]; S.builds.pop = null; render(); },
+    'builds-syn': function (v) { bSync(); S.builds.pop = S.builds.pop === +v ? null : +v; render(); },
     'builds-add': function (v) {
       bSync();
-      S.builds.rows.push({ root: v, cls: '', name: '', type: '', short: '' });
+      S.builds.rows.push({ root: v, cls: '', name: '', type: '', short: '', syn: [] });
+      S.builds.pop = null;
       render();
       var all = document.querySelectorAll('[data-b="' + (S.builds.rows.length - 1) + '/cls"]');
       if (all[0]) all[0].focus();
@@ -1063,11 +1072,12 @@
       if (!x) return;
       var same = S.builds.rows.filter(function (r) { return r.cls === x.cls; })[0];
       var root = same ? same.root : '기타';
-      S.builds.rows.push({ root: root, cls: x.cls, name: x.name, type: '', short: '' });
+      S.builds.rows.push({ root: root, cls: x.cls, name: x.name, type: '', short: '', syn: same ? (same.syn || []).slice() : [] });
+      S.builds.pop = null;
       S.builds.open[root] = true;
       render();
     },
-    'builds-del': function (v) { bSync(); S.builds.rows.splice(+v, 1); render(); },
+    'builds-del': function (v) { bSync(); S.builds.rows.splice(+v, 1); S.builds.pop = null; render(); },
     'builds-save': function () {
       bSync();
       var rows = S.builds.rows;
@@ -1347,6 +1357,17 @@
   };
 
   var changes = {
+    'b-syn': function (el) {
+      // 시너지는 여러 개 고를 수 있다
+      bSync();
+      var p = el.getAttribute('data-v').split('/');
+      var r = S.builds.rows[+p[0]];
+      if (!r) return;
+      var list = (r.syn || []).filter(function (x) { return x !== p[1]; });
+      if (el.checked) list.push(p[1]);
+      r.syn = L.ORDER.filter(function (x) { return list.indexOf(x) >= 0; }).concat(list.filter(function (x) { return L.ORDER.indexOf(x) < 0; }));
+      render();
+    },
     'su-alt': function (el) {
       var alts = suAlts();
       S.su.alt = el.checked && alts.length ? alts[0].nick : null;

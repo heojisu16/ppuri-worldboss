@@ -392,6 +392,7 @@ with sync_playwright() as pw:
     m.wait_for_selector('.party')
     eq(m.locator('.party.mine h2').inner_text(), '1파티 · 내 파티', '내 파티 표시')
     eq(m.locator('.m[draggable]').count(), 0, '길드원은 끌 수 없음')
+    ok(m.locator('.avg').inner_text().replace('\n', ' ').startswith('편성 40명 평균 ') and '폿 ' in m.locator('.avg').inner_text(), '길드원 편성표에 편성 인원 평균 전투력: ' + m.locator('.avg').inner_text().replace('\n', ' '))
     ok(m.locator('.tag.ta, .tag.tb').count() > 10 and m.locator('[data-act="builds-open"]').count() == 0, '길드원 편성표에도 사멸·타대 표시, 직업 설정 단추는 없음')
     eq(m.locator('[data-act="publish"], [data-act="recompose"]').count(), 0, '길드원에게는 편집 버튼 없음')
     ok('20:50까지 길드 채팅 집결' in m.inner_text('main') and '방 여는 사람' not in m.inner_text('main'), '메모 안내 (방 여는 사람 없음)')

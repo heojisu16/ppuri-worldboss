@@ -548,6 +548,15 @@
       '<span>서포터 <strong>' + st.sup + '명</strong>' + (st.conv ? ' (대체 ' + st.conv + ')' : '') + '</span>' +
       (v.noSup ? '<span class="alert">서포터 없는 파티 ' + v.noSup + '개</span>' : '') + '</div>';
     var html = '<main class="page">' + head(meta);
+    // 편성된 인원 전체 평균 전투력 (대체 서포터는 서포터 캐릭터 전투력으로)
+    var seated = [];
+    v.parties.forEach(function (p) { p.members.forEach(function (m) { seated.push(m); }); });
+    var mean = function (list) { return list.length ? num(Math.round(list.reduce(function (t, m) { return t + m.cp; }, 0) / list.length)) : '-'; };
+    if (seated.length) {
+      html += '<div class="avg" style="align-self:flex-start"><span>편성 ' + seated.length + '명 평균</span><b class="mono">' + mean(seated) + '</b>' +
+        '<span>딜 <b class="mono">' + mean(seated.filter(function (m) { return m.role !== 'S'; })) + '</b></span>' +
+        '<span>폿 <b class="mono">' + mean(seated.filter(function (m) { return m.role === 'S'; })) + '</b></span></div>';
+    }
 
     if (admin) {
       if (trial) {

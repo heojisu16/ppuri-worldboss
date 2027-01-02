@@ -552,11 +552,9 @@
     var seated = [];
     v.parties.forEach(function (p) { p.members.forEach(function (m) { seated.push(m); }); });
     var mean = function (list) { return list.length ? num(Math.round(list.reduce(function (t, m) { return t + m.cp; }, 0) / list.length)) : '-'; };
-    if (seated.length) {
-      html += '<div class="avg" style="align-self:flex-start"><span>편성 ' + seated.length + '명 평균</span><b class="mono">' + mean(seated) + '</b>' +
+    var avgBox = !seated.length ? '' : ('<div class="avg" style="align-self:flex-start"><span>편성 ' + seated.length + '명 평균</span><b class="mono">' + mean(seated) + '</b>' +
         '<span>딜 <b class="mono">' + mean(seated.filter(function (m) { return m.role !== 'S'; })) + '</b></span>' +
-        '<span>폿 <b class="mono">' + mean(seated.filter(function (m) { return m.role === 'S'; })) + '</b></span></div>';
-    }
+        '<span>폿 <b class="mono">' + mean(seated.filter(function (m) { return m.role === 'S'; })) + '</b></span></div>');
 
     if (admin) {
       if (trial) {
@@ -606,7 +604,8 @@
       html += '<div class="copybox stack"><textarea rows="' + Math.min(16, S.copyText.split('\n').length + 1) + '" readonly aria-label="편성표 글">' + esc(S.copyText) + '</textarea></div>';
     }
 
-    html += '<div class="board' + (admin ? ' edit' : '') + '">';
+    // 편성 평균은 파티 카드 바로 위에 (편성표와 한 화면에 잡히게)
+    html += avgBox + '<div class="board' + (admin ? ' edit' : '') + '">';
     v.parties.forEach(function (p) {
       var has = p.members.some(function (m) { return m.id === meId; });
       html += '<section class="party' + (has ? ' mine' : '') + '" data-party="' + p.index + '">' +
